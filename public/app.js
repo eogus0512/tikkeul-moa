@@ -1,15 +1,9 @@
 "use strict";
 
 /* =========================================================
-   0. 설정
+   티끌모아 — 아낀 만큼 모이는 저축 앱
+   모든 데이터는 이 기기의 IndexedDB 에만 저장됩니다.
 ========================================================= */
-const CFG = Object.assign(
-  { SUPABASE_URL: "", SUPABASE_ANON_KEY: "" },
-  window.TIKKEUL_CONFIG || {}
-);
-function cloudEnabled() {
-  return !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY);
-}
 
 /* =========================================================
    1. IndexedDB
@@ -31,7 +25,6 @@ function openDB() {
         s.createIndex("goalId", "goalId", { unique: false });
       }
       if (!db.objectStoreNames.contains("settings")) db.createObjectStore("settings", { keyPath: "key" });
-      if (!db.objectStoreNames.contains("meta")) db.createObjectStore("meta", { keyPath: "key" });
     };
     req.onsuccess = (e) => resolve(e.target.result);
     req.onerror = (e) => reject(e.target.error);
@@ -52,6 +45,7 @@ const DB = {
   async getAll(name) { return reqToPromise((await store(name, "readonly")).getAll()); },
   async get(name, id) { return reqToPromise((await store(name, "readonly")).get(id)); },
   async put(name, val) { return reqToPromise((await store(name, "readwrite")).put(val)); },
+  async del(name, id) { return reqToPromise((await store(name, "readwrite")).delete(id)); },
 };
 
 /* =========================================================
@@ -60,17 +54,11 @@ const DB = {
 let GOALS = [];
 let ENTRIES = [];
 let SETTINGS = {
-  key: "main", dailyBudget: 0,
-  notifyEnabled: false, notifyTime: "21:00",
-  updatedAt: 0, dirty: false,
+  key: "main",
+  dailyBudget: 0,
+  notifyEnabled: false,
+  notifyTime: "21:00",
 };
-let SESSION = {
-  key: "session", accessToken: "", refreshToken: "",
-  userId: "", isAnonymous: true, lastSyncAt: 0,
-};
-
-let cloudStatus = "off";      // off | connecting | ok | error
-let cloudStatusDetail = "";
 
 let currentGoalId = null;
 let editingGoalId = null;
@@ -117,27 +105,22 @@ function placeholderPhoto() {
   );
 }
 
-async function saveLocal(name, rec) {
-  rec.updatedAt = Date.now();
-  rec.dirty = true;
-  await DB.put(name, rec);
-}
-async function softDelete(name, id) {
-  const rec = await DB.get(name, id);
-  if (!rec) return;
-  rec.deleted = true;
-  await saveLocal(name, rec);
+async function reloadData() {
+  const [goals, entries, settingsRow] = await Promise.all([
+    DB.getAll("goals"), DB.getAll("entries"), DB.get("settings", "main"),
+  ]);
+  GOALS = goals.sort((a, b) => a.createdAt - b.createdAt);
+  ENTRIES = entries;
+  if (settingsRow) SETTINGS = Object.assign(SETTINGS, settingsRow);
 }
 
-async function reloadData() {
-  const [goals, entries, settingsRow, sessionRow] = await Promise.all([
-    DB.getAll("goals"), DB.getAll("entries"),
-    DB.get("settings", "main"), DB.get("meta", "session"),
-  ]);
-  GOALS = goals.filter((g) => !g.deleted).sort((a, b) => a.createdAt - b.createdAt);
-  ENTRIES = entries.filter((e) => !e.deleted);
-  if (settingsRow) SETTINGS = Object.assign(SETTINGS, settingsRow);
-  if (sessionRow) SESSION = Object.assign(SESSION, sessionRow);
+async function writeSettings(patch) {
+  const current = (await DB.get("settings", "main")) || {
+    key: "main", dailyBudget: 0, notifyEnabled: false, notifyTime: "21:00",
+  };
+  Object.assign(current, patch, { key: "main" });
+  await DB.put("settings", current);
+  await reloadData();
 }
 
 /* =========================================================
@@ -173,266 +156,7 @@ function confirmDialog(message, okLabel = "확인") {
 }
 
 /* =========================================================
-   5. 클라우드 (익명 인증 자동 연결)
-========================================================= */
-async function persistSession() { await DB.put("meta", SESSION); }
-
-function apiBase() { return CFG.SUPABASE_URL.replace(/\/+$/, ""); }
-
-async function cloudFetch(path, options = {}, allowRetry = true) {
-  const headers = Object.assign(
-    { apikey: CFG.SUPABASE_ANON_KEY, "Content-Type": "application/json" },
-    options.headers || {}
-  );
-  if (SESSION.accessToken) headers.Authorization = "Bearer " + SESSION.accessToken;
-  const res = await fetch(apiBase() + path, Object.assign({}, options, { headers }));
-  if (res.status === 401 && allowRetry) {
-    const ok = (await refreshSession()) || (await signInAnonymously());
-    if (ok) return cloudFetch(path, options, false);
-  }
-  return res;
-}
-
-function applySession(data) {
-  SESSION.accessToken = data.access_token || "";
-  SESSION.refreshToken = data.refresh_token || "";
-  if (data.user) {
-    SESSION.userId = data.user.id || "";
-    SESSION.isAnonymous = data.user.is_anonymous !== false;
-  }
-}
-
-async function refreshSession() {
-  if (!SESSION.refreshToken) return false;
-  try {
-    const res = await fetch(apiBase() + "/auth/v1/token?grant_type=refresh_token", {
-      method: "POST",
-      headers: { apikey: CFG.SUPABASE_ANON_KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh_token: SESSION.refreshToken }),
-    });
-    if (!res.ok) return false;
-    applySession(await res.json());
-    await persistSession();
-    return true;
-  } catch { return false; }
-}
-
-/**
- * 익명 계정 자동 생성.
- * 사용자는 아무 것도 입력하지 않고, 기기마다 고유한 계정이 조용히 만들어진다.
- */
-async function signInAnonymously() {
-  try {
-    const res = await fetch(apiBase() + "/auth/v1/signup", {
-      method: "POST",
-      headers: { apikey: CFG.SUPABASE_ANON_KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.access_token) {
-      cloudStatusDetail = data.msg || data.error_description || data.message ||
-        "익명 로그인이 꺼져 있을 수 있어요 (Supabase → Authentication → Sign In / Providers)";
-      return false;
-    }
-    applySession(data);
-    SESSION.lastSyncAt = 0;
-    await persistSession();
-    return true;
-  } catch (e) {
-    cloudStatusDetail = "네트워크에 연결할 수 없어요";
-    return false;
-  }
-}
-
-async function ensureSession() {
-  if (!cloudEnabled()) { cloudStatus = "off"; return false; }
-  if (SESSION.accessToken && SESSION.userId) return true;
-  cloudStatus = "connecting";
-  const ok = await signInAnonymously();
-  if (!ok) { cloudStatus = "error"; return false; }
-  return true;
-}
-
-/* ---- 로컬 <-> 원격 매핑 ---- */
-function goalToRemote(g) {
-  return {
-    id: g.id, user_id: SESSION.userId, name: g.name, target: g.target,
-    photo: g.photo || null, status: g.status || "waiting",
-    celebrated_at: g.celebratedAt || null, completed_at: g.completedAt || null,
-    created_at: g.createdAt || 0, updated_at: g.updatedAt || 0, deleted: !!g.deleted,
-  };
-}
-function goalFromRemote(r) {
-  return {
-    id: r.id, name: r.name, target: Number(r.target) || 0, photo: r.photo || "",
-    status: r.status || "waiting",
-    celebratedAt: r.celebrated_at ? Number(r.celebrated_at) : undefined,
-    completedAt: r.completed_at ? Number(r.completed_at) : undefined,
-    createdAt: Number(r.created_at) || 0, updatedAt: Number(r.updated_at) || 0,
-    deleted: !!r.deleted, dirty: false,
-  };
-}
-function entryToRemote(e) {
-  return {
-    id: e.id, user_id: SESSION.userId, goal_id: e.goalId || null, type: e.type,
-    date: e.date, amount: e.amount,
-    spent: e.spent ?? null, budget: e.budget ?? null,
-    description: e.description || null, planned: e.planned ?? null, actual: e.actual ?? null,
-    created_at: e.createdAt || 0, updated_at: e.updatedAt || 0, deleted: !!e.deleted,
-  };
-}
-function entryFromRemote(r) {
-  return {
-    id: r.id, goalId: r.goal_id || null, type: r.type, date: r.date,
-    amount: Number(r.amount) || 0,
-    spent: r.spent === null ? undefined : Number(r.spent),
-    budget: r.budget === null ? undefined : Number(r.budget),
-    description: r.description || undefined,
-    planned: r.planned === null ? undefined : Number(r.planned),
-    actual: r.actual === null ? undefined : Number(r.actual),
-    createdAt: Number(r.created_at) || 0, updatedAt: Number(r.updated_at) || 0,
-    deleted: !!r.deleted, dirty: false,
-  };
-}
-
-let syncing = false;
-function setSyncBadge(state, text) {
-  const el = document.getElementById("sync-badge");
-  if (!state) { el.classList.add("hidden"); return; }
-  el.classList.remove("hidden", "syncing", "error");
-  if (state !== "idle") el.classList.add(state);
-  el.textContent = text;
-}
-
-async function syncNow({ silent = true } = {}) {
-  if (!cloudEnabled()) { cloudStatus = "off"; return false; }
-  if (syncing) return false;
-  if (!navigator.onLine) {
-    if (!silent) showToast("오프라인이에요. 연결되면 자동으로 백업됩니다");
-    return false;
-  }
-  if (!(await ensureSession())) {
-    if (!silent) showToast(cloudStatusDetail || "클라우드에 연결할 수 없어요");
-    renderSyncState();
-    return false;
-  }
-
-  syncing = true;
-  setSyncBadge("syncing", "백업 중");
-  const startedAt = Date.now();
-  try {
-    const since = Math.max(0, (SESSION.lastSyncAt || 0) - 2000);
-
-    /* PULL */
-    const [gRes, eRes, sRes] = await Promise.all([
-      cloudFetch(`/rest/v1/goals?select=*&updated_at=gt.${since}`),
-      cloudFetch(`/rest/v1/entries?select=*&updated_at=gt.${since}`),
-      cloudFetch(`/rest/v1/settings?select=*&user_id=eq.${SESSION.userId}`),
-    ]);
-    if (!gRes.ok || !eRes.ok || !sRes.ok) {
-      const bad = !gRes.ok ? gRes : !eRes.ok ? eRes : sRes;
-      throw new Error(`서버 오류 ${bad.status} ${(await bad.text().catch(() => "")).slice(0, 100)}`);
-    }
-    for (const r of await gRes.json()) {
-      const incoming = goalFromRemote(r);
-      const local = await DB.get("goals", incoming.id);
-      if (!local || (incoming.updatedAt > (local.updatedAt || 0) && !local.dirty)) {
-        await DB.put("goals", incoming);
-      }
-    }
-    for (const r of await eRes.json()) {
-      const incoming = entryFromRemote(r);
-      const local = await DB.get("entries", incoming.id);
-      if (!local || (incoming.updatedAt > (local.updatedAt || 0) && !local.dirty)) {
-        await DB.put("entries", incoming);
-      }
-    }
-    const remoteSettings = await sRes.json();
-    if (remoteSettings.length > 0) {
-      const r = remoteSettings[0];
-      const remoteUpdated = Number(r.updated_at) || 0;
-      const local = (await DB.get("settings", "main")) || { key: "main", updatedAt: 0 };
-      if (remoteUpdated > (local.updatedAt || 0) && !local.dirty) {
-        await DB.put("settings", {
-          key: "main",
-          dailyBudget: Number(r.daily_budget) || 0,
-          notifyEnabled: !!r.notify_enabled,
-          notifyTime: r.notify_time || "21:00",
-          updatedAt: remoteUpdated, dirty: false,
-        });
-      }
-    }
-
-    /* PUSH */
-    const dirtyGoals = (await DB.getAll("goals")).filter((g) => g.dirty);
-    const dirtyEntries = (await DB.getAll("entries")).filter((e) => e.dirty);
-    if (dirtyGoals.length) {
-      const res = await cloudFetch("/rest/v1/goals", {
-        method: "POST",
-        headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-        body: JSON.stringify(dirtyGoals.map(goalToRemote)),
-      });
-      if (!res.ok) throw new Error("목표 업로드 실패 " + res.status);
-      for (const g of dirtyGoals) { g.dirty = false; await DB.put("goals", g); }
-    }
-    if (dirtyEntries.length) {
-      const res = await cloudFetch("/rest/v1/entries", {
-        method: "POST",
-        headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-        body: JSON.stringify(dirtyEntries.map(entryToRemote)),
-      });
-      if (!res.ok) throw new Error("기록 업로드 실패 " + res.status);
-      for (const e of dirtyEntries) { e.dirty = false; await DB.put("entries", e); }
-    }
-    const localSettings = await DB.get("settings", "main");
-    if (localSettings && localSettings.dirty) {
-      const res = await cloudFetch("/rest/v1/settings", {
-        method: "POST",
-        headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-        body: JSON.stringify([{
-          user_id: SESSION.userId,
-          daily_budget: localSettings.dailyBudget || 0,
-          notify_enabled: !!localSettings.notifyEnabled,
-          notify_time: localSettings.notifyTime || "21:00",
-          updated_at: localSettings.updatedAt || 0,
-        }]),
-      });
-      if (!res.ok) throw new Error("설정 업로드 실패 " + res.status);
-      localSettings.dirty = false;
-      await DB.put("settings", localSettings);
-    }
-
-    SESSION.lastSyncAt = startedAt;
-    await persistSession();
-    await reloadData();
-    cloudStatus = "ok";
-    cloudStatusDetail = "";
-    setSyncBadge("idle", "백업됨");
-    setTimeout(() => setSyncBadge(null), 2000);
-    if (!silent) showToast("백업 완료");
-    renderSyncState();
-    return true;
-  } catch (err) {
-    cloudStatus = "error";
-    cloudStatusDetail = err.message || "동기화 실패";
-    setSyncBadge("error", "백업 실패");
-    setTimeout(() => setSyncBadge(null), 3500);
-    if (!silent) showToast(cloudStatusDetail);
-    renderSyncState();
-    return false;
-  } finally {
-    syncing = false;
-  }
-}
-
-function syncSoon() {
-  if (!cloudEnabled()) return;
-  clearTimeout(syncSoon._t);
-  syncSoon._t = setTimeout(() => syncNow({ silent: true }), 1200);
-}
-
-/* =========================================================
-   6. 화면 전환
+   5. 화면 전환
 ========================================================= */
 const VIEW_TITLES = {
   home: "티끌모아", "budget-setup": "시작하기", "goal-form": "목표 등록",
@@ -479,7 +203,7 @@ function goHome() {
 }
 
 /* =========================================================
-   7. 예산 설정 (필수)
+   6. 예산 설정 (필수)
 ========================================================= */
 function renderBudgetSetup() {
   document.getElementById("budget-setup-input").value = SETTINGS.dailyBudget || "";
@@ -494,16 +218,6 @@ document.getElementById("budget-setup-form").addEventListener("submit", async (e
   goHome();
 });
 
-async function writeSettings(patch) {
-  const current = (await DB.get("settings", "main")) || {
-    key: "main", dailyBudget: 0, notifyEnabled: false, notifyTime: "21:00",
-  };
-  Object.assign(current, patch, { key: "main" });
-  await saveLocal("settings", current);
-  await reloadData();
-  syncSoon();
-}
-
 /** 예산이 없으면 입력 화면으로 보낸다. 진행 가능하면 true */
 function requireBudget() {
   if (needsBudget()) {
@@ -517,7 +231,7 @@ function requireBudget() {
 document.getElementById("btn-goto-budget").addEventListener("click", () => renderAndShow("budget-setup"));
 
 /* =========================================================
-   8. 홈
+   7. 홈
 ========================================================= */
 function renderHome() {
   document.getElementById("home-budget-warning").classList.toggle("hidden", !needsBudget());
@@ -552,17 +266,15 @@ function renderHome() {
   }
 
   const waiting = waitingGoals();
-  const wSection = document.getElementById("waiting-section");
   const wList = document.getElementById("waiting-list");
   wList.innerHTML = "";
-  wSection.classList.toggle("hidden", waiting.length === 0);
+  document.getElementById("waiting-section").classList.toggle("hidden", waiting.length === 0);
   waiting.forEach((g) => wList.appendChild(buildGoalCard(g, { showActivate: true })));
 
   const done = completedGoals();
-  const dSection = document.getElementById("completed-section");
   const dList = document.getElementById("completed-list");
   dList.innerHTML = "";
-  dSection.classList.toggle("hidden", done.length === 0);
+  document.getElementById("completed-section").classList.toggle("hidden", done.length === 0);
   done.forEach((g) => dList.appendChild(buildGoalCard(g, { done: true })));
 }
 
@@ -605,19 +317,18 @@ async function activateGoal(goalId) {
     if (!ok) return;
     const cur = await DB.get("goals", current.id);
     cur.status = "waiting";
-    await saveLocal("goals", cur);
+    await DB.put("goals", cur);
   }
   const t = await DB.get("goals", goalId);
   t.status = "active";
-  await saveLocal("goals", t);
+  await DB.put("goals", t);
   await reloadData();
   showToast(`이제 "${target.name}"을(를) 모아요`);
-  syncSoon();
   goHome();
 }
 
 /* =========================================================
-   9. 목표 등록/수정
+   8. 목표 등록 / 수정
 ========================================================= */
 function openGoalForm(goalId, opts = {}) {
   editingGoalId = goalId || null;
@@ -703,40 +414,37 @@ document.getElementById("goal-form").addEventListener("submit", async (e) => {
   if (editingGoalId) {
     const goal = await DB.get("goals", editingGoalId);
     goal.name = name; goal.target = target; goal.photo = photo;
-    await saveLocal("goals", goal);
+    await DB.put("goals", goal);
     await reloadData();
     showToast("목표를 수정했어요");
-    syncSoon();
     openGoalDetail(editingGoalId, { skipHistory: true });
     return;
   }
 
   const wantActivate = document.getElementById("goal-activate-check").checked;
   const goal = {
-    id: uid(), name, target, photo, status: "waiting",
-    createdAt: Date.now(), updatedAt: Date.now(), deleted: false, dirty: true,
+    id: uid(), name, target, photo, status: "waiting", createdAt: Date.now(),
   };
   await DB.put("goals", goal);
   await reloadData();
   showToast("목표를 등록했어요");
   if (wantActivate) await activateGoal(goal.id);
-  else { syncSoon(); goHome(); }
+  else goHome();
 });
 
 document.getElementById("btn-goal-delete").addEventListener("click", async () => {
   if (!editingGoalId) return;
   const ok = await confirmDialog("이 목표를 삭제할까요? 이 목표로 모은 저축 내역도 함께 사라져요.", "삭제");
   if (!ok) return;
-  for (const en of ENTRIES.filter((e) => e.goalId === editingGoalId)) await softDelete("entries", en.id);
-  await softDelete("goals", editingGoalId);
+  for (const en of ENTRIES.filter((e) => e.goalId === editingGoalId)) await DB.del("entries", en.id);
+  await DB.del("goals", editingGoalId);
   await reloadData();
   showToast("목표를 삭제했어요");
-  syncSoon();
   goHome();
 });
 
 /* =========================================================
-   10. 목표 상세
+   9. 목표 상세
 ========================================================= */
 function openGoalDetail(goalId, opts = {}) {
   currentGoalId = goalId;
@@ -793,10 +501,9 @@ function buildHistoryItem(en) {
   item.addEventListener("click", async () => {
     const ok = await confirmDialog("이 기록을 삭제할까요?", "삭제");
     if (!ok) return;
-    await softDelete("entries", en.id);
+    await DB.del("entries", en.id);
     await reloadData();
     showToast("삭제했어요");
-    syncSoon();
     if (document.getElementById("view-goal-detail").classList.contains("active")) {
       openGoalDetail(currentGoalId, { skipHistory: true });
     } else if (document.getElementById("view-day-detail").classList.contains("active")) {
@@ -807,7 +514,7 @@ function buildHistoryItem(en) {
 }
 
 /* =========================================================
-   11. 절약 입력
+   10. 절약 입력
 ========================================================= */
 function requireActiveGoal() {
   const active = activeGoal();
@@ -868,17 +575,15 @@ document.getElementById("food-form").addEventListener("submit", async (e) => {
   if (existing) {
     const rec = await DB.get("entries", existing.id);
     rec.amount = diff; rec.spent = spent; rec.budget = SETTINGS.dailyBudget; rec.goalId = active.id;
-    await saveLocal("entries", rec);
+    await DB.put("entries", rec);
   } else {
     await DB.put("entries", {
       id: uid(), type: "food", date, goalId: active.id, amount: diff,
-      spent, budget: SETTINGS.dailyBudget,
-      createdAt: Date.now(), updatedAt: Date.now(), deleted: false, dirty: true,
+      spent, budget: SETTINGS.dailyBudget, createdAt: Date.now(),
     });
   }
   await reloadData();
   showToast("저장했어요");
-  syncSoon();
   await afterEntrySaved();
 });
 
@@ -919,23 +624,21 @@ document.getElementById("extra-form").addEventListener("submit", async (e) => {
 
   await DB.put("entries", {
     id: uid(), type: "extra", date, goalId: active.id, amount: planned - actual,
-    description, planned, actual,
-    createdAt: Date.now(), updatedAt: Date.now(), deleted: false, dirty: true,
+    description, planned, actual, createdAt: Date.now(),
   });
   await reloadData();
   showToast("저장했어요");
-  syncSoon();
   await afterEntrySaved();
 });
 
+/** 저장 직후, 활성 목표가 방금 목표액에 도달했다면 축하 화면으로 */
 async function afterEntrySaved() {
   const active = activeGoal();
   if (active && !active.celebratedAt && active.target > 0 && goalSaved(active.id) >= active.target) {
     const rec = await DB.get("goals", active.id);
     rec.celebratedAt = Date.now();
-    await saveLocal("goals", rec);
+    await DB.put("goals", rec);
     await reloadData();
-    syncSoon();
     openCelebrate(active.id);
     return;
   }
@@ -943,7 +646,7 @@ async function afterEntrySaved() {
 }
 
 /* =========================================================
-   12. 축하
+   11. 축하
 ========================================================= */
 function openCelebrate(goalId) {
   celebratingGoalId = goalId;
@@ -953,10 +656,9 @@ function openCelebrate(goalId) {
     `"${goal.name}" 목표인 ${won(goal.target)}을 다 모았어요! 정말 대단해요.`;
 
   const list = document.getElementById("celebrate-waiting-list");
-  const empty = document.getElementById("celebrate-no-waiting");
   const waiting = waitingGoals();
   list.innerHTML = "";
-  empty.classList.toggle("hidden", waiting.length > 0);
+  document.getElementById("celebrate-no-waiting").classList.toggle("hidden", waiting.length > 0);
   waiting.forEach((g) => {
     list.appendChild(buildGoalCard(g, { onClick: () => completeAndActivate(goalId, g.id) }));
   });
@@ -968,15 +670,14 @@ async function completeAndActivate(finishedGoalId, nextGoalId) {
   if (finished) {
     finished.status = "completed";
     finished.completedAt = Date.now();
-    await saveLocal("goals", finished);
+    await DB.put("goals", finished);
   }
   if (nextGoalId) {
     const next = await DB.get("goals", nextGoalId);
     next.status = "active";
-    await saveLocal("goals", next);
+    await DB.put("goals", next);
   }
   await reloadData();
-  syncSoon();
   if (nextGoalId) {
     const n = GOALS.find((g) => g.id === nextGoalId);
     showToast(`이제 "${n ? n.name : ""}"을(를) 모아요`);
@@ -989,16 +690,15 @@ document.getElementById("btn-celebrate-new").addEventListener("click", async () 
   if (finished) {
     finished.status = "completed";
     finished.completedAt = Date.now();
-    await saveLocal("goals", finished);
+    await DB.put("goals", finished);
   }
   await reloadData();
-  syncSoon();
   openGoalForm(null, { forceActivate: true });
 });
 document.getElementById("btn-celebrate-later").addEventListener("click", () => goHome());
 
 /* =========================================================
-   13. 캘린더
+   12. 캘린더
 ========================================================= */
 function renderCalendar() {
   if (calYear === undefined) {
@@ -1051,10 +751,9 @@ function renderDayDetail(dateStr, opts = {}) {
   currentDayDetailDate = dateStr;
   document.getElementById("day-detail-title").textContent = fmtDateLabel(dateStr);
   const list = document.getElementById("day-detail-list");
-  const empty = document.getElementById("day-detail-empty");
   const items = ENTRIES.filter((e) => e.date === dateStr).sort((a, b) => b.createdAt - a.createdAt);
   list.innerHTML = "";
-  empty.classList.toggle("hidden", items.length > 0);
+  document.getElementById("day-detail-empty").classList.toggle("hidden", items.length > 0);
   items.forEach((en) => list.appendChild(buildHistoryItem(en)));
   showView("day-detail", opts);
 }
@@ -1062,7 +761,7 @@ document.getElementById("btn-day-add-food").addEventListener("click", () => open
 document.getElementById("btn-day-add-extra").addEventListener("click", () => openExtraEntry(currentDayDetailDate));
 
 /* =========================================================
-   14. 설정
+   13. 설정
 ========================================================= */
 function renderSettings() {
   document.getElementById("settings-budget-input").value = SETTINGS.dailyBudget || "";
@@ -1071,7 +770,6 @@ function renderSettings() {
   document.getElementById("notify-time-row").classList.toggle("disabled", !SETTINGS.notifyEnabled);
   document.getElementById("notify-time").disabled = !SETTINGS.notifyEnabled;
   renderNotifyStatus();
-  renderSyncState();
 }
 
 function renderNotifyStatus() {
@@ -1090,40 +788,6 @@ function renderNotifyStatus() {
     el.textContent = "브라우저에서 알림이 차단돼 있어요. 사이트 설정에서 알림을 허용해주세요.";
   } else {
     el.textContent = "알림 권한이 아직 허용되지 않았어요.";
-  }
-}
-
-function renderSyncState() {
-  const title = document.getElementById("sync-state-title");
-  const sub = document.getElementById("sync-state-sub");
-  const chip = document.getElementById("sync-state-chip");
-  const syncBtn = document.getElementById("btn-cloud-sync");
-  if (!title) return;
-  chip.className = "status-chip";
-
-  if (!cloudEnabled()) {
-    title.textContent = "이 기기에만 저장";
-    sub.textContent = "클라우드 설정이 없어 기록이 이 기기 안에만 저장돼요.";
-    chip.textContent = "로컬";
-    syncBtn.style.display = "none";
-    return;
-  }
-  syncBtn.style.display = "";
-  if (cloudStatus === "ok" || SESSION.lastSyncAt) {
-    title.textContent = "자동 백업 중";
-    sub.textContent = SESSION.lastSyncAt
-      ? "마지막 백업: " + new Date(SESSION.lastSyncAt).toLocaleString("ko-KR")
-      : "곧 백업됩니다";
-    chip.textContent = "연결됨";
-    chip.classList.add("chip-ok");
-  } else if (cloudStatus === "error") {
-    title.textContent = "백업 실패";
-    sub.textContent = cloudStatusDetail || "잠시 후 다시 시도해요";
-    chip.textContent = "오류";
-  } else {
-    title.textContent = "연결 중…";
-    sub.textContent = "기록은 기기에 먼저 저장되니 걱정하지 않아도 돼요.";
-    chip.textContent = "대기";
   }
 }
 
@@ -1155,12 +819,7 @@ document.getElementById("notify-time").addEventListener("change", async (e) => {
   renderSettings();
 });
 
-document.getElementById("btn-cloud-sync").addEventListener("click", async () => {
-  await syncNow({ silent: false });
-  renderSettings();
-});
-
-/* 설정한 시간이 지났는데 오늘 입력이 없으면 알려준다 */
+/** 설정한 시간이 지났는데 오늘 입력이 없으면 알려준다 */
 function maybeRemind() {
   if (!SETTINGS.notifyEnabled) return;
   if (!("Notification" in window) || Notification.permission !== "granted") return;
@@ -1178,7 +837,7 @@ function maybeRemind() {
 }
 
 /* =========================================================
-   15. 전역 연결
+   14. 전역 연결
 ========================================================= */
 document.getElementById("btn-back").addEventListener("click", goBack);
 document.querySelectorAll(".nav-btn").forEach((btn) => {
@@ -1209,10 +868,8 @@ document.getElementById("fab-sheet").addEventListener("click", (e) => {
 document.getElementById("sheet-food").addEventListener("click", () => { closeSheet(); openFoodEntry(todayStr()); });
 document.getElementById("sheet-extra").addEventListener("click", () => { closeSheet(); openExtraEntry(todayStr()); });
 
-window.addEventListener("online", () => syncSoon());
-
 /* =========================================================
-   16. 시작
+   15. 시작
 ========================================================= */
 async function init() {
   await openDB();
@@ -1229,19 +886,7 @@ async function init() {
     navigator.serviceWorker.register("service-worker.js").catch(() => {});
   }
 
-  /* 클라우드는 조용히 뒤에서 붙는다. 실패해도 앱은 그대로 동작한다. */
-  if (cloudEnabled()) {
-    syncNow({ silent: true }).then(() => {
-      if (!needsBudget() && document.getElementById("view-home").classList.contains("active")) {
-        renderHome();
-      }
-      if (document.getElementById("view-settings").classList.contains("active")) renderSettings();
-      maybeRemind();
-    });
-  } else {
-    cloudStatus = "off";
-    maybeRemind();
-  }
+  maybeRemind();
 }
 
 init();

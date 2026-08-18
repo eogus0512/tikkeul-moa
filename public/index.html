@@ -20,7 +20,6 @@
     <button id="btn-back" class="icon-btn hidden" aria-label="뒤로">←</button>
     <h1 id="topbar-title">티끌모아</h1>
     <span class="topbar-spacer"></span>
-    <span id="sync-badge" class="sync-badge hidden"></span>
   </header>
 
   <main id="view-root">
@@ -279,16 +278,6 @@
       </div>
       <p class="hint-text" id="notify-status"></p>
 
-      <div class="section-heading"><span>저장 상태</span></div>
-      <div class="linked-row">
-        <div>
-          <div class="linked-email" id="sync-state-title">확인 중…</div>
-          <div class="linked-sub" id="sync-state-sub"></div>
-        </div>
-        <span class="status-chip" id="sync-state-chip"></span>
-      </div>
-      <button class="btn btn-outline btn-block" id="btn-cloud-sync" style="margin-top:12px;">지금 동기화</button>
-
       <div class="section-heading"><span>앱 정보</span></div>
       <div class="info-list">
         <div class="info-row"><span class="info-key">앱 이름</span><span class="info-val">티끌모아</span></div>
@@ -296,7 +285,7 @@
         <div class="info-row"><span class="info-key">개발자</span><span class="info-val">윤대현</span></div>
         <div class="info-row"><span class="info-key">문의</span><a class="info-val info-link" href="tel:01095643580">010-9564-3580</a></div>
       </div>
-      <p class="app-info">아낀 만큼 모이는 저축 앱입니다. 기록은 기기에 먼저 저장되고, 인터넷이 연결되면 자동으로 백업됩니다.</p>
+      <p class="app-info">아낀 만큼 모이는 저축 앱입니다.<br>모든 기록은 이 기기 안에만 저장되며 어디에도 전송되지 않습니다.</p>
     </section>
 
   </main>
@@ -331,7 +320,6 @@
 
 </div>
 
-<script src="config.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

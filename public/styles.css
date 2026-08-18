@@ -55,12 +55,6 @@ html, body {
   padding: 4px 8px; cursor: pointer; color: var(--text); border-radius: 10px;
 }
 .icon-btn:active { background: var(--border); }
-.sync-badge {
-  font-size: 11px; color: var(--text-muted);
-  background: var(--border); padding: 4px 9px; border-radius: 999px;
-}
-.sync-badge.syncing { background: #fff1ea; color: var(--primary); }
-.sync-badge.error { background: #fdeceb; color: var(--neg); }
 
 main#view-root { padding: 16px; }
 
@@ -201,7 +195,6 @@ main#view-root { padding: 16px; }
 }
 .status-chip.chip-active { background: #fff1ea; color: var(--primary); }
 .status-chip.chip-done { background: #e4f7ee; color: var(--pos); }
-.status-chip.chip-ok { background: #e4f7ee; color: var(--pos); }
 
 .progress-wrap { padding: 0 4px; }
 .progress-bar-bg { height: 14px; border-radius: 7px; background: var(--border); overflow: hidden; }
@@ -263,13 +256,6 @@ main#view-root { padding: 16px; }
 
 /* Settings */
 .hint-text { font-size: 13px; color: var(--text-muted); line-height: 1.6; margin: 0 0 6px; }
-.linked-row {
-  background: var(--card); border-radius: var(--radius); padding: 14px;
-  display: flex; align-items: center; justify-content: space-between;
-  box-shadow: 0 2px 10px rgba(0,0,0,0.04);
-}
-.linked-email { font-weight: 700; font-size: 14px; }
-.linked-sub { font-size: 12px; color: var(--text-muted); margin-top: 3px; }
 .app-info { font-size: 13px; color: var(--text-muted); line-height: 1.6; }
 
 /* FAB */

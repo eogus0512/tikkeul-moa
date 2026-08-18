@@ -1,9 +1,8 @@
-const CACHE_NAME = "tikkeul-moa-v1";
+const CACHE_NAME = "tikkeul-moa-v2";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
-  "./config.js",
   "./app.js",
   "./manifest.json",
   "./icons/icon-192.png",
@@ -29,9 +28,8 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
 
-  const url = new URL(event.request.url);
-  // 다른 출처(Supabase API 등)는 캐시하지 않고 그대로 통과시킨다
-  if (url.origin !== self.location.origin) return;
+  // 다른 출처 요청은 건드리지 않는다
+  if (new URL(event.request.url).origin !== self.location.origin) return;
 
   event.respondWith(
     caches.match(event.request).then((cached) => {

@@ -148,8 +148,10 @@ function check(label, actual, expected) {
   check("파일 백업 제거됨", await page.$("#btn-export"), null);
   check("가져오기 제거됨", await page.$("#import-file-input"), null);
   check("Supabase URL 입력칸 제거됨", await page.$("#cloud-url-input"), null);
+  check("동기화 UI 제거됨", await page.$("#btn-cloud-sync"), null);
+  check("저장 상태 섹션 제거됨", await page.$("#sync-state-title"), null);
   check("알림 토글 존재", await page.isVisible(".switch-track"), true);
-  check("저장 상태 (config 비어있음)", await page.textContent("#sync-state-title"), "이 기기에만 저장");
+  check("기기 저장 안내", (await page.textContent(".app-info")).includes("이 기기 안에만"), true);
   check("개발자 표기", (await page.textContent(".info-list")).includes("윤대현"), true);
   check("문의 전화", await page.getAttribute(".info-link", "href"), "tel:01095643580");
   await shot("11-settings.png");
