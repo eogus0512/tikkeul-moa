@@ -52,7 +52,9 @@ db/
 docs/
   SETUP.ko.md           Supabase 연결 단계별 안내
 tools/
+  dev-server.js         의존성 없는 로컬 개발 서버
   test_walkthrough.js   Playwright 전체 플로우 테스트
+.run/                   JetBrains 공유 실행 구성
 .github/workflows/
   deploy.yml            main push 시 GitHub Pages 자동 배포
 ```
@@ -60,12 +62,14 @@ tools/
 ## 로컬에서 실행
 
 ```bash
-cd public
-python3 -m http.server 8123
-# http://localhost:8123 접속
+npm run dev     # http://localhost:8123
 ```
 
+의존성 없는 Node 기반 정적 서버라 `npm install` 없이 바로 실행됩니다.
 `localhost`는 보안 컨텍스트로 취급되므로 서비스 워커와 PWA 기능이 그대로 동작합니다.
+
+IDE(WebStorm·IntelliJ·VS Code)에서 작업하는 방법은 [docs/IDE.md](docs/IDE.md)에 정리해 뒀습니다.
+JetBrains용 실행 구성(`Dev Server`, `E2E Test`)이 저장소에 포함되어 있어 프로젝트를 열면 바로 ▶︎ 버튼으로 실행할 수 있습니다.
 
 ## 배포
 
@@ -86,12 +90,13 @@ Supabase 무료 플랜으로 기기 간 동기화를 붙일 수 있습니다. �
 ## 테스트
 
 ```bash
-npm install -D playwright
-cd public && python3 -m http.server 8123 &
-node tools/test_walkthrough.js
+npm install          # 최초 1회
+npm run test:install # 테스트용 크로미움 다운로드, 최초 1회
+npm test
 ```
 
 목표 등록부터 활성 목표 전환, 달성 축하, 새로고침 후 데이터 유지까지 전 과정을 스크린샷과 함께 검증합니다.
+개발 서버는 테스트가 알아서 띄웠다가 내리고, 콘솔 에러가 하나라도 있으면 종료 코드 1로 실패합니다.
 
 ## 라이선스
 

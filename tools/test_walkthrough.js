@@ -2,12 +2,23 @@ const { chromium, devices } = require("playwright");
 
 const path = require("path");
 const fs = require("fs");
+const { start } = require("./dev-server");
 
 const S = path.join(__dirname, "shots") + path.sep;
 fs.mkdirSync(S, { recursive: true });
-const BASE = process.env.BASE_URL || "http://localhost:8123";
+
+const PORT = Number(process.env.PORT) || 8123;
+const EXTERNAL_BASE = process.env.BASE_URL;
+const BASE = EXTERNAL_BASE || `http://localhost:${PORT}`;
 
 (async () => {
+  // BASE_URL 이 주어지지 않으면 개발 서버를 직접 띄운다
+  let server = null;
+  if (!EXTERNAL_BASE) {
+    server = await start(PORT);
+    console.log("dev server started on", BASE);
+  }
+
   const launchOpts = process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {};
   const browser = await chromium.launch(launchOpts);
   const context = await browser.newContext({ ...devices["Pixel 5"] });
@@ -158,6 +169,16 @@ const BASE = process.env.BASE_URL || "http://localhost:8123";
   const heroAfterReload = await page.textContent("#hero-name");
   console.log("active goal after reload:", heroAfterReload);
 
-  console.log("CONSOLE_ERRORS:", JSON.stringify(errors));
   await browser.close();
-})();
+  if (server) server.close();
+
+  console.log("CONSOLE_ERRORS:", JSON.stringify(errors));
+  if (errors.length > 0) {
+    console.error("\n\u274c \ucf58\uc194 \uc5d0\ub7ec\uac00 \uac10\uc9c0\ub410\uc2b5\ub2c8\ub2e4.");
+    process.exit(1);
+  }
+  console.log("\n\u2705 \uc804\uccb4 \ud50c\ub85c\uc6b0 \ud1b5\uacfc. \uc2a4\ud06c\ub9b0\uc0f7:", S);
+})().catch((err) => {
+  console.error("\ud14c\uc2a4\ud2b8 \uc2e4\ud328:", err);
+  process.exit(1);
+});
