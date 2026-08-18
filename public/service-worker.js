@@ -1,4 +1,4 @@
-const CACHE_NAME = "tikkeul-moa-v8";
+const CACHE_NAME = "tikkeul-moa-v9";
 const ASSETS = [
   "./",
   "./index.html",

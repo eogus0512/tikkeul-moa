@@ -272,12 +272,13 @@ main#view-root { padding: 16px; }
 }
 .cal-day.empty { background: transparent; cursor: default; }
 .cal-day.today { border: 1.5px solid var(--primary); }
-.cal-day .dot { width: 6px; height: 6px; border-radius: 50%; margin-top: 3px; }
+.dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; }
+.cal-day .dot { margin-top: 3px; }
 .dot-pos { background: var(--pos); }
 .dot-neg { background: var(--neg); }
 .dot-none { background: var(--border); border: 1px solid #ddd0c4; }
 .cal-legend { display: flex; gap: 14px; justify-content: center; margin-top: 16px; font-size: 12px; color: var(--text-muted); }
-.cal-legend .dot { display: inline-block; margin-right: 4px; }
+.cal-legend .dot { margin-right: 4px; }
 .summary-card {
   margin-top: 16px; background: var(--card); border-radius: var(--radius);
   padding: 14px; box-shadow: 0 2px 10px rgba(0,0,0,0.04);
