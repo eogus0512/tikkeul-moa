@@ -1,5 +1,4 @@
 const { chromium, devices } = require("playwright");
-
 const path = require("path");
 const fs = require("fs");
 const { start } = require("./dev-server");
@@ -11,17 +10,24 @@ const PORT = Number(process.env.PORT) || 8123;
 const EXTERNAL_BASE = process.env.BASE_URL;
 const BASE = EXTERNAL_BASE || `http://localhost:${PORT}`;
 
+const checks = [];
+function check(label, actual, expected) {
+  const ok = String(actual) === String(expected);
+  checks.push({ label, actual, expected, ok });
+  console.log(`${ok ? "  ok" : "FAIL"}  ${label}: ${actual}${ok ? "" : ` (기대: ${expected})`}`);
+}
+
 (async () => {
-  // BASE_URL 이 주어지지 않으면 개발 서버를 직접 띄운다
   let server = null;
   if (!EXTERNAL_BASE) {
     server = await start(PORT);
-    console.log("dev server started on", BASE);
+    console.log("dev server started on", BASE, "\n");
   }
 
   const launchOpts = process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {};
   const browser = await chromium.launch(launchOpts);
   const context = await browser.newContext({ ...devices["Pixel 5"] });
+  await context.grantPermissions(["notifications"], { origin: BASE });
   const page = await context.newPage();
 
   const errors = [];
@@ -32,153 +38,174 @@ const BASE = EXTERNAL_BASE || `http://localhost:${PORT}`;
   const wait = (ms = 350) => page.waitForTimeout(ms);
 
   await page.goto(BASE + "/index.html");
-  await wait(600);
-  await shot("01-empty.png");
+  await wait(700);
 
-  // --- goal 1, activated immediately ---
+  /* ---------- 1. 예산 입력이 먼저 강제되는가 ---------- */
+  await shot("01-budget-onboarding.png");
+  check("첫 실행 시 예산 설정 화면", await page.isVisible("#view-budget-setup"), true);
+  check("첫 실행 시 홈 숨김", await page.isVisible("#view-home"), false);
+  check("온보딩 중 하단 탭 숨김", await page.isVisible(".bottom-nav"), false);
+  check("앱 제목", await page.textContent("#topbar-title"), "시작하기");
+
+  await page.fill("#budget-setup-input", "20000");
+  await page.click("#budget-setup-form button[type=submit]");
+  await wait(500);
+  check("예산 저장 후 홈 진입", await page.isVisible("#view-home"), true);
+  check("예산 경고 배너 숨김", await page.isVisible("#home-budget-warning"), false);
+  await shot("02-home-empty.png");
+
+  /* ---------- 2. 목표 등록 ---------- */
   await page.click("#btn-first-goal");
   await page.fill("#goal-name-input", "새 컴퓨터");
   await page.fill("#goal-price-input", "1500000");
-  await shot("02-goal-form.png");
   await page.click("#goal-form button[type=submit]");
   await wait();
+  check("활성 목표 이름", await page.textContent("#hero-name"), "새 컴퓨터");
   await shot("03-home-active.png");
 
-  // --- goal 2, NOT activated ---
   await page.click("#btn-add-goal");
   await page.fill("#goal-name-input", "새 신발");
   await page.fill("#goal-price-input", "120000");
   await page.uncheck("#goal-activate-check");
   await page.click("#goal-form button[type=submit]");
   await wait();
+  check("대기 목표 섹션 표시", await page.isVisible("#waiting-section"), true);
   await shot("04-home-waiting.png");
 
-  // --- budget ---
-  await page.click('.nav-btn[data-nav="settings"]');
-  await page.fill("#settings-budget-input", "20000");
-  await page.click("#settings-form button[type=submit]");
-  await wait();
-  await shot("05-settings.png");
-
-  // --- SQL modal ---
-  await page.click("#btn-show-sql");
-  await wait(200);
-  await shot("06-sql-modal.png");
-  await page.click("#sql-close");
-
-  // --- food entry (no goal selector expected) ---
-  await page.click('.nav-btn[data-nav="home"]');
+  /* ---------- 3. 식비 입력 (목표 선택 없음) ---------- */
   await page.click("#fab-add");
   await page.click("#sheet-food");
-  await wait(200);
+  await wait(250);
+  check("식비 화면에 목표 선택 없음", await page.$("#food-goal-select"), null);
+  check("저축 대상 안내", (await page.textContent("#food-target-banner")).includes("새 컴퓨터"), true);
   await page.fill("#food-spent-input", "15000");
-  await shot("07-food-entry.png");
-  const hasGoalSelect = await page.$("#food-goal-select");
-  console.log("food goal selector present (should be null):", hasGoalSelect);
+  await shot("05-food-entry.png");
   await page.click("#food-form button[type=submit]");
   await wait();
-  await shot("08-home-after-food.png");
 
-  // --- extra entry ---
+  /* ---------- 4. 추가 절약 ---------- */
   await page.click("#fab-add");
   await page.click("#sheet-extra");
-  await wait(200);
+  await wait(250);
   await page.fill("#extra-desc-input", "택시 대신 버스 탐");
   await page.fill("#extra-planned-input", "10000");
   await page.fill("#extra-actual-input", "1500");
-  await shot("09-extra-entry.png");
   await page.click("#extra-form button[type=submit]");
   await wait();
-  await shot("10-home-after-extra.png");
+  check("적립 합계 (5000+8500)", await page.textContent("#hero-amount"), "13,500원");
+  await shot("06-home-after-entries.png");
 
-  const heroAmount = await page.textContent("#hero-amount");
-  console.log("hero amount after 5000+8500:", heroAmount);
-
-  // --- calendar ---
+  /* ---------- 5. 캘린더 ---------- */
   await page.click('.nav-btn[data-nav="calendar"]');
   await wait();
-  await shot("11-calendar.png");
-  const monthSummary = await page.textContent("#month-summary");
-  console.log("month summary:", monthSummary);
+  check("이번 달 합계", await page.textContent("#month-summary"), "이번 달 합계: +13,500원");
+  await shot("07-calendar.png");
 
-  const todayCell = await page.$(".cal-day.today");
-  if (todayCell) {
-    await todayCell.click();
-    await wait();
-    await shot("12-day-detail.png");
-  }
-
-  // --- switch active goal ---
+  /* ---------- 6. 목표 전환 시 금액 보존 ---------- */
   await page.click('.nav-btn[data-nav="home"]');
   await wait();
   await page.click("#waiting-list .goal-card-action");
-  await wait(250);
-  await shot("13-switch-confirm.png");
+  await wait(300);
   await page.click("#confirm-ok");
-  await wait();
-  await shot("14-home-switched.png");
-  const heroAfterSwitch = await page.textContent("#hero-name");
-  console.log("active goal after switch (expect 새 신발):", heroAfterSwitch);
-
-  // old goal must keep its money
+  await wait(400);
+  check("전환 후 활성 목표", await page.textContent("#hero-name"), "새 신발");
   await page.click("#waiting-list .goal-card");
   await wait();
-  await shot("15-old-goal-detail.png");
-  const oldSaved = await page.textContent("#detail-saved");
-  const oldStatus = await page.textContent("#detail-status");
-  console.log("old goal saved (expect 13,500원):", oldSaved, "| status:", oldStatus);
+  check("이전 목표 금액 보존", await page.textContent("#detail-saved"), "13,500원");
+  check("이전 목표 상태", await page.textContent("#detail-status"), "대기 중");
+  await shot("08-old-goal-preserved.png");
 
-  // --- celebration flow: small goal ---
+  /* ---------- 7. 달성 축하 ---------- */
   await page.click('.nav-btn[data-nav="home"]');
   await page.click("#btn-add-goal");
   await page.fill("#goal-name-input", "커피 텀블러");
   await page.fill("#goal-price-input", "15000");
   await page.check("#goal-activate-check");
   await page.click("#goal-form button[type=submit]");
-  await wait(250);
-  await page.click("#confirm-ok"); // confirm switching away from 새 신발
-  await wait();
+  await wait(300);
+  await page.click("#confirm-ok");
+  await wait(400);
 
-  // add a food entry on another date to exceed 15000
   await page.click("#fab-add");
   await page.click("#sheet-food");
-  await wait(200);
+  await wait(250);
   await page.fill("#food-date-input", "2026-08-10");
   await page.fill("#food-spent-input", "0");
   await page.click("#food-form button[type=submit]");
-  await wait(500);
-  await shot("16-celebrate.png");
-  const celebrateVisible = await page.isVisible("#view-celebrate");
-  console.log("celebrate screen shown:", celebrateVisible);
-  const celebrateText = await page.textContent("#celebrate-text");
-  console.log("celebrate text:", celebrateText);
+  await wait(600);
+  check("축하 화면 표시", await page.isVisible("#view-celebrate"), true);
+  await shot("09-celebrate.png");
 
-  // pick next goal from the waiting list
   await page.click("#celebrate-waiting-list .goal-card");
-  await wait(400);
-  await shot("17-home-after-celebrate.png");
-  const heroAfterCelebrate = await page.textContent("#hero-name");
-  console.log("active goal after celebrate:", heroAfterCelebrate);
-  const completedVisible = await page.isVisible("#completed-section");
-  console.log("completed section visible:", completedVisible);
+  await wait(500);
+  check("축하 후 새 활성 목표", await page.textContent("#hero-name"), "새 컴퓨터");
+  check("완료 목표 섹션 표시", await page.isVisible("#completed-section"), true);
+  await shot("10-home-after-celebrate.png");
 
-  // --- reload persistence check ---
+  /* ---------- 8. 설정 화면 ---------- */
+  await page.click('.nav-btn[data-nav="settings"]');
+  await wait();
+  check("파일 백업 제거됨", await page.$("#btn-export"), null);
+  check("가져오기 제거됨", await page.$("#import-file-input"), null);
+  check("Supabase URL 입력칸 제거됨", await page.$("#cloud-url-input"), null);
+  check("알림 토글 존재", await page.isVisible(".switch-track"), true);
+  check("저장 상태 (config 비어있음)", await page.textContent("#sync-state-title"), "이 기기에만 저장");
+  check("개발자 표기", (await page.textContent(".info-list")).includes("윤대현"), true);
+  check("문의 전화", await page.getAttribute(".info-link", "href"), "tel:01095643580");
+  await shot("11-settings.png");
+
+  // 알림 토글 저장 확인 (사용자는 스위치를 탭한다)
+  check("알림 시간 초기 비활성", await page.isDisabled("#notify-time"), true);
+  await page.click(".switch-track");
+  await wait(500);
+  check("알림 켜짐", await page.isChecked("#notify-toggle"), true);
+  check("알림 시간 활성화됨", await page.isDisabled("#notify-time"), false);
   await page.reload();
   await wait(700);
-  await shot("18-after-reload.png");
-  const heroAfterReload = await page.textContent("#hero-name");
-  console.log("active goal after reload:", heroAfterReload);
+  await page.click('.nav-btn[data-nav="settings"]');
+  await wait(400);
+  check("새로고침 후 알림 설정 유지", await page.isChecked("#notify-toggle"), true);
+  await shot("12-settings-notify-on.png");
+
+  /* ---------- 9. 예산 게이트 재확인 ---------- */
+  await page.evaluate(async () => {
+    // 예산을 지운 뒤 절약 입력을 시도하면 예산 화면으로 유도되어야 한다
+    const req = indexedDB.open("tikkeul-moa-db");
+    await new Promise((res) => { req.onsuccess = res; });
+    const db = req.result;
+    const tx = db.transaction("settings", "readwrite");
+    const store = tx.objectStore("settings");
+    const cur = await new Promise((res) => { const r = store.get("main"); r.onsuccess = () => res(r.result); });
+    cur.dailyBudget = 0;
+    store.put(cur);
+    await new Promise((res) => { tx.oncomplete = res; });
+  });
+  await page.reload();
+  await wait(700);
+  check("예산 없으면 다시 온보딩", await page.isVisible("#view-budget-setup"), true);
+  await shot("13-budget-gate-again.png");
+
+  await page.fill("#budget-setup-input", "20000");
+  await page.click("#budget-setup-form button[type=submit]");
+  await wait(500);
+
+  /* ---------- 10. 새로고침 후 데이터 유지 ---------- */
+  await page.reload();
+  await wait(700);
+  check("새로고침 후 활성 목표 유지", await page.textContent("#hero-name"), "새 컴퓨터");
+  await shot("14-after-reload.png");
 
   await browser.close();
   if (server) server.close();
 
-  console.log("CONSOLE_ERRORS:", JSON.stringify(errors));
-  if (errors.length > 0) {
-    console.error("\n\u274c \ucf58\uc194 \uc5d0\ub7ec\uac00 \uac10\uc9c0\ub410\uc2b5\ub2c8\ub2e4.");
+  const failed = checks.filter((c) => !c.ok);
+  console.log("\nCONSOLE_ERRORS:", JSON.stringify(errors));
+  if (errors.length > 0 || failed.length > 0) {
+    console.error(`\n❌ 실패 ${failed.length}건, 콘솔 에러 ${errors.length}건`);
     process.exit(1);
   }
-  console.log("\n\u2705 \uc804\uccb4 \ud50c\ub85c\uc6b0 \ud1b5\uacfc. \uc2a4\ud06c\ub9b0\uc0f7:", S);
+  console.log(`\n✅ 검증 ${checks.length}건 전부 통과. 스크린샷: ${S}`);
 })().catch((err) => {
-  console.error("\ud14c\uc2a4\ud2b8 \uc2e4\ud328:", err);
+  console.error("테스트 실패:", err);
   process.exit(1);
 });

@@ -1,8 +1,8 @@
 {
-  "name": "yongdon-moa",
-  "version": "2.0.0",
+  "name": "tikkeul-moa",
+  "version": "3.0.0",
   "private": true,
-  "description": "아낀 만큼 모이는 저축 PWA — 하루 식비 예산과 실제 지출의 차액을 목표에 적립합니다",
+  "description": "티끌모아 — 하루 식비 예산과 실제 지출의 차액을 모아 목표를 이루는 저축 PWA",
   "license": "MIT",
   "scripts": {
     "dev": "node tools/dev-server.js",

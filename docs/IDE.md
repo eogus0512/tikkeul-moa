@@ -28,7 +28,7 @@ WebStorm은 2024년 10월부터 비상업용(취미·학습·오픈소스) 목�
 
 ### 1. 프로젝트 열기
 
-**File → Open** 에서 `yongdon-moa` 폴더를 선택합니다.
+**File → Open** 에서 `tikkeul-moa` 폴더를 선택합니다.
 (폴더째로 열어야 합니다. 파일 하나만 열면 안 돼요.)
 
 `package.json`이 있어서 IDE가 자동으로 Node 프로젝트로 인식합니다.
@@ -82,7 +82,7 @@ JetBrains IDE는 EditorConfig를 기본 지원하므로 별도 설정이 필요 
 ## VS Code 세팅
 
 ```bash
-code yongdon-moa
+code tikkeul-moa
 ```
 
 권장 확장:

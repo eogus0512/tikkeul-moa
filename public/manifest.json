@@ -1,7 +1,7 @@
 {
-  "name": "용돈모아 - 절약 목표 저축",
-  "short_name": "용돈모아",
-  "description": "매일 절약한 돈을 모아 원하는 물건을 사는 저축 앱",
+  "name": "티끌모아 - 절약 목표 저축",
+  "short_name": "티끌모아",
+  "description": "매일 아낀 돈을 모아 원하는 물건을 사는 저축 앱",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

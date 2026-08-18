@@ -7,7 +7,7 @@
 
 https://github.com/new 에서
 
-- **Repository name**: `yongdon-moa`
+- **Repository name**: `tikkeul-moa`
 - **Public** 선택 (무료 플랜은 공개 저장소에서만 Pages 무료 호스팅이 됩니다)
 - **Add a README file**, **.gitignore**, **license** 는 **모두 체크 해제**
   (이미 이 저장소에 들어있어서, 체크하면 충돌납니다)
@@ -19,7 +19,7 @@ https://github.com/new 에서
 터미널에서 이 폴더로 이동한 뒤:
 
 ```bash
-git remote add origin https://github.com/<깃허브아이디>/yongdon-moa.git
+git remote add origin https://github.com/eogus0512/tikkeul-moa.git
 git push -u origin main
 ```
 
@@ -29,7 +29,7 @@ https://github.com/settings/tokens 에서 `repo` 권한으로 하나 만들어 �
 
 > GitHub CLI가 있다면 1~2단계를 한 줄로 끝낼 수 있습니다:
 > ```bash
-> gh repo create yongdon-moa --public --source=. --remote=origin --push
+> gh repo create tikkeul-moa --public --source=. --remote=origin --push
 > ```
 
 ## 3. GitHub Pages 켜기 (최초 1회)
@@ -43,7 +43,7 @@ https://github.com/settings/tokens 에서 `repo` 권한으로 하나 만들어 �
 완료되면 주소는 이렇습니다:
 
 ```
-https://<깃허브아이디>.github.io/yongdon-moa/
+https://eogus0512.github.io/tikkeul-moa/
 ```
 
 ## 4. 커밋 작성자 정보 바꾸기 (선택)

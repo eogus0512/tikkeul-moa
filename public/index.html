@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#ffb347" />
-<title>용돈모아</title>
+<title>티끌모아</title>
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icons/icon-192.png" />
 <link rel="apple-touch-icon" href="icons/icon-192.png" />
@@ -18,24 +18,54 @@
 
   <header class="topbar">
     <button id="btn-back" class="icon-btn hidden" aria-label="뒤로">←</button>
-    <h1 id="topbar-title">용돈모아</h1>
+    <h1 id="topbar-title">티끌모아</h1>
     <span class="topbar-spacer"></span>
     <span id="sync-badge" class="sync-badge hidden"></span>
   </header>
 
   <main id="view-root">
 
+    <!-- ===================== 예산 설정 (온보딩 / 필수) ===================== -->
+    <section id="view-budget-setup" class="view">
+      <div class="onboard-box">
+        <div class="onboard-emoji">🍚</div>
+        <h2 class="onboard-title">하루 평균 식비를 알려주세요</h2>
+        <p class="onboard-text">
+          이 금액이 절약 계산의 기준이 돼요.<br>
+          하루에 쓰는 식비가 평균 얼마인지 적어주세요.
+        </p>
+      </div>
+
+      <form id="budget-setup-form" class="form">
+        <label class="field-label" for="budget-setup-input">하루 평균 식비</label>
+        <input type="number" id="budget-setup-input" class="field-input field-lg" placeholder="20000" min="0" inputmode="numeric" required />
+        <p class="hint-text" style="margin-top:8px;">
+          예를 들어 20,000원으로 정하면 오늘 15,000원만 썼을 때 <b>+5,000원</b>이 모이고,
+          25,000원을 썼다면 <b>−5,000원</b>이 됩니다. 나중에 설정에서 바꿀 수 있어요.
+        </p>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary btn-block">저장하고 시작하기</button>
+        </div>
+      </form>
+    </section>
+
     <!-- ===================== 홈 ===================== -->
     <section id="view-home" class="view active">
 
-      <!-- 활성 목표가 없을 때 -->
+      <div id="home-budget-warning" class="warn-card hidden">
+        <div>
+          <div class="warn-card-title">하루 평균 식비가 필요해요</div>
+          <div class="warn-card-sub">절약 금액을 계산하려면 먼저 기준을 정해야 해요.</div>
+        </div>
+        <button class="btn btn-primary btn-sm" id="btn-goto-budget">설정하기</button>
+      </div>
+
       <div id="home-no-active" class="empty-state hidden">
         <div class="empty-emoji">🐷</div>
         <p>지금 모으는 중인 목표가 없어요.<br>목표를 하나 정해서 시작해볼까요?</p>
         <button class="btn btn-primary btn-block" id="btn-first-goal" style="margin-top:16px;">+ 목표 등록하기</button>
       </div>
 
-      <!-- 활성 목표 히어로 -->
       <div id="home-active-wrap" class="hidden">
         <div class="active-label">지금 모으는 중</div>
         <div class="hero-card" id="hero-card">
@@ -55,13 +85,11 @@
         </div>
       </div>
 
-      <!-- 대기 중 목표 -->
       <div id="waiting-section" class="hidden">
         <div class="section-heading"><span>다음에 모을 목표</span></div>
         <div id="waiting-list" class="goal-list"></div>
       </div>
 
-      <!-- 완료한 목표 -->
       <div id="completed-section" class="hidden">
         <div class="section-heading"><span>완료한 목표 🎉</span></div>
         <div id="completed-list" class="goal-list"></div>
@@ -224,60 +252,51 @@
     <!-- ===================== 설정 ===================== -->
     <section id="view-settings" class="view">
 
-      <div class="section-heading"><span>예산 설정</span></div>
+      <div class="section-heading"><span>예산</span></div>
       <form id="settings-form" class="form">
-        <label class="field-label" for="settings-budget-input">하루 평균 식비</label>
-        <input type="number" id="settings-budget-input" class="field-input" placeholder="예: 20000" min="0" inputmode="numeric" />
+        <label class="field-label" for="settings-budget-input">하루 평균 식비 <span class="required-mark">필수</span></label>
+        <input type="number" id="settings-budget-input" class="field-input" placeholder="20000" min="0" inputmode="numeric" required />
         <button type="submit" class="btn btn-primary btn-block" style="margin-top:14px;">저장</button>
       </form>
 
-      <div class="section-heading"><span>클라우드 동기화</span></div>
-
-      <!-- 1단계: 연결 설정 -->
-      <div id="cloud-step-config">
-        <p class="hint-text">Supabase에 연결하면 폰을 바꿔도 기록이 그대로 살아있어요. 아래 두 값은 Supabase 프로젝트의 Settings → API 에서 복사할 수 있어요.</p>
-        <label class="field-label" for="cloud-url-input">Project URL</label>
-        <input type="url" id="cloud-url-input" class="field-input" placeholder="https://xxxx.supabase.co" />
-        <label class="field-label" for="cloud-key-input">anon public key</label>
-        <input type="text" id="cloud-key-input" class="field-input" placeholder="eyJhbGciOi..." />
-        <button class="btn btn-primary btn-block" id="btn-cloud-save-config" style="margin-top:14px;">연결 정보 저장</button>
-        <button class="btn btn-text btn-block" id="btn-show-sql" style="margin-top:6px;">테이블 만드는 SQL 보기</button>
-      </div>
-
-      <!-- 2단계: 로그인 -->
-      <div id="cloud-step-login" class="hidden">
-        <p class="hint-text">연결 완료! 이제 계정을 만들거나 로그인하세요.</p>
-        <label class="field-label" for="cloud-email-input">이메일</label>
-        <input type="email" id="cloud-email-input" class="field-input" placeholder="me@example.com" autocomplete="username" />
-        <label class="field-label" for="cloud-password-input">비밀번호</label>
-        <input type="password" id="cloud-password-input" class="field-input" placeholder="6자 이상" autocomplete="current-password" />
-        <div class="btn-row" style="margin-top:14px;">
-          <button class="btn btn-primary" id="btn-cloud-login" style="flex:1;">로그인</button>
-          <button class="btn btn-outline" id="btn-cloud-signup" style="flex:1;">회원가입</button>
+      <div class="section-heading"><span>알림</span></div>
+      <div class="setting-row">
+        <div class="setting-row-body">
+          <div class="setting-row-title">매일 입력 알림</div>
+          <div class="setting-row-sub">정해둔 시간에 오늘 지출을 입력하라고 알려줘요</div>
         </div>
-        <button class="btn btn-text btn-block" id="btn-cloud-reset-config" style="margin-top:6px;">연결 정보 다시 입력</button>
+        <label class="switch">
+          <input type="checkbox" id="notify-toggle" />
+          <span class="switch-track"><span class="switch-thumb"></span></span>
+        </label>
       </div>
-
-      <!-- 3단계: 로그인됨 -->
-      <div id="cloud-step-linked" class="hidden">
-        <div class="linked-row">
-          <div>
-            <div class="linked-email" id="cloud-linked-email"></div>
-            <div class="linked-sub" id="cloud-last-sync"></div>
-          </div>
-          <span class="status-chip chip-ok">연결됨</span>
+      <div class="setting-row" id="notify-time-row">
+        <div class="setting-row-body">
+          <div class="setting-row-title">알림 시간</div>
+          <div class="setting-row-sub">하루를 마무리하는 시간으로 정해두면 좋아요</div>
         </div>
-        <button class="btn btn-primary btn-block" id="btn-cloud-sync" style="margin-top:12px;">지금 동기화</button>
-        <button class="btn btn-text btn-block" id="btn-cloud-logout" style="margin-top:6px;">로그아웃</button>
+        <input type="time" id="notify-time" class="field-input field-inline" value="21:00" />
       </div>
+      <p class="hint-text" id="notify-status"></p>
 
-      <div class="section-heading"><span>파일 백업</span></div>
-      <button class="btn btn-outline btn-block" id="btn-export">📤 데이터 내보내기</button>
-      <label class="btn btn-outline btn-block" for="import-file-input" style="text-align:center; cursor:pointer; margin-top:10px;">📥 데이터 가져오기</label>
-      <input type="file" id="import-file-input" accept="application/json" class="hidden" />
+      <div class="section-heading"><span>저장 상태</span></div>
+      <div class="linked-row">
+        <div>
+          <div class="linked-email" id="sync-state-title">확인 중…</div>
+          <div class="linked-sub" id="sync-state-sub"></div>
+        </div>
+        <span class="status-chip" id="sync-state-chip"></span>
+      </div>
+      <button class="btn btn-outline btn-block" id="btn-cloud-sync" style="margin-top:12px;">지금 동기화</button>
 
       <div class="section-heading"><span>앱 정보</span></div>
-      <p class="app-info">용돈모아 v2.0<br>클라우드 연결 전에는 모든 데이터가 이 기기 안에만 저장돼요.</p>
+      <div class="info-list">
+        <div class="info-row"><span class="info-key">앱 이름</span><span class="info-val">티끌모아</span></div>
+        <div class="info-row"><span class="info-key">버전</span><span class="info-val">3.0</span></div>
+        <div class="info-row"><span class="info-key">개발자</span><span class="info-val">윤대현</span></div>
+        <div class="info-row"><span class="info-key">문의</span><a class="info-val info-link" href="tel:01095643580">010-9564-3580</a></div>
+      </div>
+      <p class="app-info">아낀 만큼 모이는 저축 앱입니다. 기록은 기기에 먼저 저장되고, 인터넷이 연결되면 자동으로 백업됩니다.</p>
     </section>
 
   </main>
@@ -308,21 +327,11 @@
     </div>
   </div>
 
-  <div id="sql-overlay" class="sheet-overlay hidden">
-    <div class="confirm-box sql-box">
-      <p style="font-weight:700;margin-bottom:8px;">Supabase SQL Editor에 붙여넣고 실행하세요</p>
-      <textarea id="sql-text" class="sql-text" readonly></textarea>
-      <div class="confirm-actions">
-        <button class="btn btn-text" id="sql-close">닫기</button>
-        <button class="btn btn-primary" id="sql-copy">복사</button>
-      </div>
-    </div>
-  </div>
-
   <div id="toast" class="toast hidden"></div>
 
 </div>
 
+<script src="config.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
