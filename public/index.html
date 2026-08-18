@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#ffb347" />
+<title>용돈모아</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="icon" href="icons/icon-192.png" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div id="app">
+
+  <header class="topbar">
+    <button id="btn-back" class="icon-btn hidden" aria-label="뒤로">←</button>
+    <h1 id="topbar-title">용돈모아</h1>
+    <span class="topbar-spacer"></span>
+    <span id="sync-badge" class="sync-badge hidden"></span>
+  </header>
+
+  <main id="view-root">
+
+    <!-- ===================== 홈 ===================== -->
+    <section id="view-home" class="view active">
+
+      <!-- 활성 목표가 없을 때 -->
+      <div id="home-no-active" class="empty-state hidden">
+        <div class="empty-emoji">🐷</div>
+        <p>지금 모으는 중인 목표가 없어요.<br>목표를 하나 정해서 시작해볼까요?</p>
+        <button class="btn btn-primary btn-block" id="btn-first-goal" style="margin-top:16px;">+ 목표 등록하기</button>
+      </div>
+
+      <!-- 활성 목표 히어로 -->
+      <div id="home-active-wrap" class="hidden">
+        <div class="active-label">지금 모으는 중</div>
+        <div class="hero-card" id="hero-card">
+          <img id="hero-photo" class="hero-photo" alt="" />
+          <div class="hero-name" id="hero-name"></div>
+          <div class="hero-amount" id="hero-amount"></div>
+          <div class="hero-bar-bg"><div class="hero-bar-fill" id="hero-bar-fill"></div></div>
+          <div class="hero-meta" id="hero-meta"></div>
+        </div>
+
+        <div class="today-strip" id="today-strip">
+          <div>
+            <div class="today-strip-label">오늘의 절약</div>
+            <div class="today-strip-amount" id="today-strip-amount">아직 입력 전</div>
+          </div>
+          <button class="btn btn-primary btn-sm" id="btn-today-input">입력하기</button>
+        </div>
+      </div>
+
+      <!-- 대기 중 목표 -->
+      <div id="waiting-section" class="hidden">
+        <div class="section-heading"><span>다음에 모을 목표</span></div>
+        <div id="waiting-list" class="goal-list"></div>
+      </div>
+
+      <!-- 완료한 목표 -->
+      <div id="completed-section" class="hidden">
+        <div class="section-heading"><span>완료한 목표 🎉</span></div>
+        <div id="completed-list" class="goal-list"></div>
+      </div>
+
+      <button class="btn btn-outline btn-block" id="btn-add-goal" style="margin-top:20px;">+ 새 목표 등록</button>
+    </section>
+
+    <!-- ===================== 목표 등록/수정 ===================== -->
+    <section id="view-goal-form" class="view">
+      <form id="goal-form" class="form">
+        <label class="photo-upload" for="goal-photo-input">
+          <img id="goal-photo-preview" class="photo-preview hidden" alt="목표 사진" />
+          <span id="goal-photo-placeholder" class="photo-placeholder">📷 사진 추가</span>
+        </label>
+        <input type="file" id="goal-photo-input" accept="image/*" class="hidden" />
+
+        <label class="field-label" for="goal-name-input">목표 이름</label>
+        <input type="text" id="goal-name-input" class="field-input" placeholder="예: 새 컴퓨터" required />
+
+        <label class="field-label" for="goal-price-input">목표 금액</label>
+        <input type="number" id="goal-price-input" class="field-input" placeholder="예: 1500000" min="0" inputmode="numeric" required />
+
+        <label class="check-row" id="goal-activate-row">
+          <input type="checkbox" id="goal-activate-check" />
+          <span>등록하고 바로 이 목표를 모으기 시작할래요</span>
+        </label>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary btn-block">저장</button>
+        </div>
+        <button type="button" class="btn btn-text btn-block" id="btn-goal-delete" style="display:none; margin-top:10px;">이 목표 삭제</button>
+      </form>
+    </section>
+
+    <!-- ===================== 목표 상세 ===================== -->
+    <section id="view-goal-detail" class="view">
+      <div class="detail-hero">
+        <img id="detail-photo" class="detail-photo" alt="" />
+        <h2 id="detail-name" class="detail-name"></h2>
+        <span id="detail-status" class="status-chip"></span>
+      </div>
+
+      <div class="progress-wrap">
+        <div class="progress-bar-bg">
+          <div class="progress-bar-fill" id="detail-progress-fill"></div>
+        </div>
+        <div class="progress-labels">
+          <span id="detail-saved">0원</span>
+          <span id="detail-target">/ 0원</span>
+        </div>
+        <div class="progress-remaining" id="detail-remaining"></div>
+      </div>
+
+      <div class="detail-actions">
+        <button class="btn btn-primary btn-sm" id="btn-goal-activate">이 목표 모으기 시작</button>
+        <button class="btn btn-outline btn-sm" id="btn-goal-edit">수정</button>
+      </div>
+
+      <div class="section-heading"><span>저축 내역</span></div>
+      <div id="detail-history" class="history-list"></div>
+      <div id="detail-history-empty" class="empty-state hidden">
+        <p>아직 이 목표로 모은 내역이 없어요.</p>
+      </div>
+    </section>
+
+    <!-- ===================== 식비 입력 ===================== -->
+    <section id="view-food-entry" class="view">
+      <div class="target-banner" id="food-target-banner"></div>
+      <form id="food-form" class="form">
+        <label class="field-label" for="food-date-input">날짜</label>
+        <input type="date" id="food-date-input" class="field-input" required />
+        <div class="dup-warning hidden" id="food-dup-warning"></div>
+
+        <div class="budget-hint" id="food-budget-hint"></div>
+
+        <label class="field-label" for="food-spent-input">이 날 실제로 쓴 식비</label>
+        <input type="number" id="food-spent-input" class="field-input" placeholder="예: 15000" min="0" inputmode="numeric" required />
+
+        <div class="diff-preview" id="food-diff-preview"></div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary btn-block">저장</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ===================== 추가 절약 입력 ===================== -->
+    <section id="view-extra-entry" class="view">
+      <div class="target-banner" id="extra-target-banner"></div>
+      <form id="extra-form" class="form">
+        <label class="field-label" for="extra-date-input">날짜</label>
+        <input type="date" id="extra-date-input" class="field-input" required />
+
+        <label class="field-label" for="extra-desc-input">무엇을 아꼈나요?</label>
+        <input type="text" id="extra-desc-input" class="field-input" placeholder="예: 택시 대신 버스 탐" required />
+
+        <label class="field-label" for="extra-planned-input">원래 쓸 예정이었던 금액</label>
+        <input type="number" id="extra-planned-input" class="field-input" placeholder="예: 10000" min="0" inputmode="numeric" required />
+
+        <label class="field-label" for="extra-actual-input">실제로 쓴 금액 (안 썼으면 0)</label>
+        <input type="number" id="extra-actual-input" class="field-input" placeholder="0" min="0" inputmode="numeric" value="0" required />
+
+        <div class="diff-preview" id="extra-diff-preview"></div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary btn-block">저장</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ===================== 축하 화면 ===================== -->
+    <section id="view-celebrate" class="view">
+      <div class="celebrate-box">
+        <div class="celebrate-emoji">🎉</div>
+        <h2 class="celebrate-title">목표 달성!</h2>
+        <p class="celebrate-text" id="celebrate-text"></p>
+      </div>
+      <div class="section-heading"><span>다음엔 뭘 모을까요?</span></div>
+      <div id="celebrate-waiting-list" class="goal-list"></div>
+      <div id="celebrate-no-waiting" class="empty-state hidden">
+        <p>대기 중인 목표가 없어요.<br>새 목표를 등록해서 이어가볼까요?</p>
+      </div>
+      <button class="btn btn-primary btn-block" id="btn-celebrate-new" style="margin-top:16px;">+ 새 목표 등록해서 시작</button>
+      <button class="btn btn-text btn-block" id="btn-celebrate-later" style="margin-top:8px;">나중에 정할게요</button>
+    </section>
+
+    <!-- ===================== 캘린더 ===================== -->
+    <section id="view-calendar" class="view">
+      <div class="cal-nav">
+        <button class="icon-btn" id="cal-prev">←</button>
+        <span id="cal-month-label" class="cal-month-label"></span>
+        <button class="icon-btn" id="cal-next">→</button>
+      </div>
+      <div class="cal-weekdays">
+        <span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>
+      </div>
+      <div id="cal-grid" class="cal-grid"></div>
+      <div class="cal-legend">
+        <span><i class="dot dot-pos"></i> 절약</span>
+        <span><i class="dot dot-neg"></i> 초과</span>
+        <span><i class="dot dot-none"></i> 미입력</span>
+      </div>
+      <div class="month-summary" id="month-summary"></div>
+    </section>
+
+    <!-- ===================== 날짜 상세 ===================== -->
+    <section id="view-day-detail" class="view">
+      <h2 id="day-detail-title" class="day-detail-title"></h2>
+      <div id="day-detail-list" class="history-list"></div>
+      <div id="day-detail-empty" class="empty-state hidden">
+        <p>이 날짜에는 입력한 내역이 없어요.</p>
+      </div>
+      <div class="day-detail-actions">
+        <button class="btn btn-outline btn-block" id="btn-day-add-food">🍚 이 날짜에 식비 입력</button>
+        <button class="btn btn-outline btn-block" id="btn-day-add-extra">💡 이 날짜에 추가 절약 입력</button>
+      </div>
+    </section>
+
+    <!-- ===================== 설정 ===================== -->
+    <section id="view-settings" class="view">
+
+      <div class="section-heading"><span>예산 설정</span></div>
+      <form id="settings-form" class="form">
+        <label class="field-label" for="settings-budget-input">하루 평균 식비</label>
+        <input type="number" id="settings-budget-input" class="field-input" placeholder="예: 20000" min="0" inputmode="numeric" />
+        <button type="submit" class="btn btn-primary btn-block" style="margin-top:14px;">저장</button>
+      </form>
+
+      <div class="section-heading"><span>클라우드 동기화</span></div>
+
+      <!-- 1단계: 연결 설정 -->
+      <div id="cloud-step-config">
+        <p class="hint-text">Supabase에 연결하면 폰을 바꿔도 기록이 그대로 살아있어요. 아래 두 값은 Supabase 프로젝트의 Settings → API 에서 복사할 수 있어요.</p>
+        <label class="field-label" for="cloud-url-input">Project URL</label>
+        <input type="url" id="cloud-url-input" class="field-input" placeholder="https://xxxx.supabase.co" />
+        <label class="field-label" for="cloud-key-input">anon public key</label>
+        <input type="text" id="cloud-key-input" class="field-input" placeholder="eyJhbGciOi..." />
+        <button class="btn btn-primary btn-block" id="btn-cloud-save-config" style="margin-top:14px;">연결 정보 저장</button>
+        <button class="btn btn-text btn-block" id="btn-show-sql" style="margin-top:6px;">테이블 만드는 SQL 보기</button>
+      </div>
+
+      <!-- 2단계: 로그인 -->
+      <div id="cloud-step-login" class="hidden">
+        <p class="hint-text">연결 완료! 이제 계정을 만들거나 로그인하세요.</p>
+        <label class="field-label" for="cloud-email-input">이메일</label>
+        <input type="email" id="cloud-email-input" class="field-input" placeholder="me@example.com" autocomplete="username" />
+        <label class="field-label" for="cloud-password-input">비밀번호</label>
+        <input type="password" id="cloud-password-input" class="field-input" placeholder="6자 이상" autocomplete="current-password" />
+        <div class="btn-row" style="margin-top:14px;">
+          <button class="btn btn-primary" id="btn-cloud-login" style="flex:1;">로그인</button>
+          <button class="btn btn-outline" id="btn-cloud-signup" style="flex:1;">회원가입</button>
+        </div>
+        <button class="btn btn-text btn-block" id="btn-cloud-reset-config" style="margin-top:6px;">연결 정보 다시 입력</button>
+      </div>
+
+      <!-- 3단계: 로그인됨 -->
+      <div id="cloud-step-linked" class="hidden">
+        <div class="linked-row">
+          <div>
+            <div class="linked-email" id="cloud-linked-email"></div>
+            <div class="linked-sub" id="cloud-last-sync"></div>
+          </div>
+          <span class="status-chip chip-ok">연결됨</span>
+        </div>
+        <button class="btn btn-primary btn-block" id="btn-cloud-sync" style="margin-top:12px;">지금 동기화</button>
+        <button class="btn btn-text btn-block" id="btn-cloud-logout" style="margin-top:6px;">로그아웃</button>
+      </div>
+
+      <div class="section-heading"><span>파일 백업</span></div>
+      <button class="btn btn-outline btn-block" id="btn-export">📤 데이터 내보내기</button>
+      <label class="btn btn-outline btn-block" for="import-file-input" style="text-align:center; cursor:pointer; margin-top:10px;">📥 데이터 가져오기</label>
+      <input type="file" id="import-file-input" accept="application/json" class="hidden" />
+
+      <div class="section-heading"><span>앱 정보</span></div>
+      <p class="app-info">용돈모아 v2.0<br>클라우드 연결 전에는 모든 데이터가 이 기기 안에만 저장돼요.</p>
+    </section>
+
+  </main>
+
+  <button id="fab-add" class="fab">+</button>
+
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-nav="home"><span class="nav-icon">🏠</span><span>홈</span></button>
+    <button class="nav-btn" data-nav="calendar"><span class="nav-icon">📅</span><span>기록</span></button>
+    <button class="nav-btn" data-nav="settings"><span class="nav-icon">⚙️</span><span>설정</span></button>
+  </nav>
+
+  <div id="fab-sheet" class="sheet-overlay hidden">
+    <div class="sheet">
+      <button id="sheet-food" class="sheet-btn">🍚 식비 입력</button>
+      <button id="sheet-extra" class="sheet-btn">💡 추가 절약 입력</button>
+      <button id="sheet-cancel" class="sheet-btn sheet-cancel">취소</button>
+    </div>
+  </div>
+
+  <div id="confirm-overlay" class="sheet-overlay hidden">
+    <div class="confirm-box">
+      <p id="confirm-message"></p>
+      <div class="confirm-actions">
+        <button class="btn btn-text" id="confirm-cancel">취소</button>
+        <button class="btn btn-danger" id="confirm-ok">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="sql-overlay" class="sheet-overlay hidden">
+    <div class="confirm-box sql-box">
+      <p style="font-weight:700;margin-bottom:8px;">Supabase SQL Editor에 붙여넣고 실행하세요</p>
+      <textarea id="sql-text" class="sql-text" readonly></textarea>
+      <div class="confirm-actions">
+        <button class="btn btn-text" id="sql-close">닫기</button>
+        <button class="btn btn-primary" id="sql-copy">복사</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

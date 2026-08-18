@@ -1,0 +1,16 @@
+# dependencies
+node_modules/
+package-lock.json
+
+# test output
+tools/shots/
+*.log
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# local backups exported from the app
+yongdon-moa-backup-*.json

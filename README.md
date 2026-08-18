@@ -1,0 +1,98 @@
+# 🐷 용돈모아
+
+아낀 만큼 모이는 저축 앱. 하루 식비 예산과 실제 지출의 **차액**이 그대로 목표 저축액이 됩니다.
+
+하루 예산이 20,000원인데 오늘 15,000원만 썼다면 **+5,000원**, 25,000원을 썼다면 **−5,000원**.
+식비 말고도 "택시 대신 버스를 타서 8,500원 아꼈다" 같은 절약을 직접 기록해서 더 얹을 수 있어요.
+
+설치형 PWA라 안드로이드 홈 화면에 아이콘을 만들어 앱처럼 쓸 수 있고, 오프라인에서도 동작합니다.
+
+<p align="center">
+  <img src="docs/screenshots/home.png" width="200" alt="홈 화면">
+  <img src="docs/screenshots/food-entry.png" width="200" alt="식비 입력">
+  <img src="docs/screenshots/celebrate.png" width="200" alt="목표 달성">
+  <img src="docs/screenshots/calendar.png" width="200" alt="기록 캘린더">
+</p>
+
+---
+
+## 주요 기능
+
+| 기능 | 설명 |
+| --- | --- |
+| 목표 관리 | 사진·이름·가격으로 목표를 등록. 여러 개 등록하되 **모으는 목표는 항상 1개** |
+| 식비 절약 | 하루 예산 대비 차액을 자동 계산해 활성 목표에 적립. 같은 날 재입력 시 덮어쓰기 |
+| 추가 절약 | "원래 쓸 예정이던 금액 − 실제 쓴 금액"을 직접 기록 |
+| 목표 전환 | 언제든 다른 목표로 교체. **이전 목표에 모은 돈은 그대로 보존** |
+| 달성 축하 | 목표 금액 도달 시 축하 화면 → 다음 목표 선택 또는 새로 등록 |
+| 기록 캘린더 | 월별 달력에 절약(초록)·초과(빨강)·미입력(회색) 표시, 지난 날짜도 소급 입력 가능 |
+| 클라우드 동기화 | Supabase 연동 시 기기가 바뀌어도 기록 유지 (선택) |
+| 파일 백업 | JSON 내보내기/가져오기 |
+
+## 설계 원칙
+
+**활성 목표는 하나.** 하루 절약 금액은 한 번만 입력하므로, 여러 목표에 나눠 담으면 계산이 모호해집니다. 그래서 적립은 항상 활성 목표 하나로만 들어가고, 나머지는 대기 상태로 둡니다.
+
+**오프라인 우선.** 모든 입력은 IndexedDB에 먼저 저장되고, 클라우드는 그 위에 얹히는 선택적 레이어입니다. 인터넷이 없어도 앱은 완전히 동작합니다.
+
+**의존성 0.** 빌드 도구도, 프레임워크도, 외부 CDN도 쓰지 않습니다. Supabase 연동조차 SDK 없이 REST API를 직접 호출합니다. `public/` 폴더를 정적 서버에 올리면 그게 전부입니다.
+
+## 저장소 구조
+
+```
+public/                 배포되는 앱 본체 (이 폴더가 사이트 루트)
+  index.html            모든 화면의 마크업
+  app.js                상태 관리 · IndexedDB · Supabase 동기화 · 화면 렌더링
+  styles.css            디자인 시스템
+  manifest.json         PWA 매니페스트
+  service-worker.js     오프라인 캐시
+  icons/                앱 아이콘 192 / 512
+db/
+  supabase-setup.sql    테이블 + RLS 정책 생성 스크립트
+docs/
+  SETUP.ko.md           Supabase 연결 단계별 안내
+tools/
+  test_walkthrough.js   Playwright 전체 플로우 테스트
+.github/workflows/
+  deploy.yml            main push 시 GitHub Pages 자동 배포
+```
+
+## 로컬에서 실행
+
+```bash
+cd public
+python3 -m http.server 8123
+# http://localhost:8123 접속
+```
+
+`localhost`는 보안 컨텍스트로 취급되므로 서비스 워커와 PWA 기능이 그대로 동작합니다.
+
+## 배포
+
+`main` 브랜치에 push하면 GitHub Actions가 `public/` 폴더를 GitHub Pages로 배포합니다.
+
+최초 1회만 설정이 필요합니다: **Settings → Pages → Build and deployment → Source** 를 **GitHub Actions** 로 변경.
+
+아직 GitHub에 올리기 전이라면 [docs/PUSH.md](docs/PUSH.md)에 저장소 생성부터 push까지 단계별로 적어뒀습니다.
+
+배포 후 주소는 `https://<아이디>.github.io/yongdon-moa/` 입니다. 안드로이드 Chrome에서 이 주소를 열고 메뉴(⋮) → **앱 설치**를 누르면 홈 화면에 추가됩니다.
+
+## 클라우드 동기화 (선택)
+
+Supabase 무료 플랜으로 기기 간 동기화를 붙일 수 있습니다. 앱 코드에는 어떤 키도 들어있지 않고, 사용자가 앱 설정 화면에서 직접 입력해 기기에만 저장합니다. 자세한 절차는 [docs/SETUP.ko.md](docs/SETUP.ko.md)를 참고하세요.
+
+동기화는 오프라인 우선으로 동작합니다. 로컬 변경분에 `dirty` 플래그를 달아두고, 온라인이 되면 `updated_at` 기준 last-write-wins 방식으로 양방향 병합합니다. 삭제는 소프트 삭제(`deleted` 플래그)로 전파됩니다.
+
+## 테스트
+
+```bash
+npm install -D playwright
+cd public && python3 -m http.server 8123 &
+node tools/test_walkthrough.js
+```
+
+목표 등록부터 활성 목표 전환, 달성 축하, 새로고침 후 데이터 유지까지 전 과정을 스크린샷과 함께 검증합니다.
+
+## 라이선스
+
+MIT
