@@ -18,6 +18,7 @@
 
   <header class="topbar">
     <button id="btn-back" class="icon-btn hidden" aria-label="뒤로">←</button>
+    <img id="topbar-logo" class="topbar-logo hidden" src="icons/icon-192.png" alt="" />
     <h1 id="topbar-title">티끌모아</h1>
     <span class="topbar-spacer"></span>
   </header>
@@ -76,11 +77,14 @@
         </div>
 
         <div class="today-strip" id="today-strip">
-          <div>
-            <div class="today-strip-label">오늘의 절약</div>
-            <div class="today-strip-amount" id="today-strip-amount">아직 입력 전</div>
+          <div class="today-strip-row">
+            <div>
+              <div class="today-strip-label">오늘의 절약</div>
+              <div class="today-strip-amount" id="today-strip-amount">아직 입력 전</div>
+            </div>
+            <button class="btn btn-primary btn-sm" id="btn-today-input">입력하기</button>
           </div>
-          <button class="btn btn-primary btn-sm" id="btn-today-input">입력하기</button>
+          <div id="today-strip-list" class="today-strip-list hidden"></div>
         </div>
       </div>
 
@@ -157,8 +161,10 @@
 
     <!-- ===================== 식비 입력 ===================== -->
     <section id="view-food-entry" class="view">
-      <div class="target-banner" id="food-target-banner"></div>
       <form id="food-form" class="form">
+        <label class="field-label" for="food-goal-select">🎯 저축할 목표</label>
+        <select id="food-goal-select" class="field-input"></select>
+
         <label class="field-label" for="food-date-input">날짜</label>
         <input type="date" id="food-date-input" class="field-input" required />
         <div class="dup-warning hidden" id="food-dup-warning"></div>
@@ -178,8 +184,10 @@
 
     <!-- ===================== 추가 절약 입력 ===================== -->
     <section id="view-extra-entry" class="view">
-      <div class="target-banner" id="extra-target-banner"></div>
       <form id="extra-form" class="form">
+        <label class="field-label" for="extra-goal-select">🎯 저축할 목표</label>
+        <select id="extra-goal-select" class="field-input"></select>
+
         <label class="field-label" for="extra-date-input">날짜</label>
         <input type="date" id="extra-date-input" class="field-input" required />
 
@@ -232,7 +240,10 @@
         <span><i class="dot dot-neg"></i> 초과</span>
         <span><i class="dot dot-none"></i> 미입력</span>
       </div>
-      <div class="month-summary" id="month-summary"></div>
+      <div class="summary-card">
+        <div class="summary-line" id="month-summary"></div>
+        <div class="summary-line" id="total-summary"></div>
+      </div>
     </section>
 
     <!-- ===================== 날짜 상세 ===================== -->
@@ -258,25 +269,8 @@
         <button type="submit" class="btn btn-primary btn-block" style="margin-top:14px;">저장</button>
       </form>
 
-      <div class="section-heading"><span>알림</span></div>
-      <div class="setting-row">
-        <div class="setting-row-body">
-          <div class="setting-row-title">매일 입력 알림</div>
-          <div class="setting-row-sub">정해둔 시간에 오늘 지출을 입력하라고 알려줘요</div>
-        </div>
-        <label class="switch">
-          <input type="checkbox" id="notify-toggle" />
-          <span class="switch-track"><span class="switch-thumb"></span></span>
-        </label>
-      </div>
-      <div class="setting-row" id="notify-time-row">
-        <div class="setting-row-body">
-          <div class="setting-row-title">알림 시간</div>
-          <div class="setting-row-sub">하루를 마무리하는 시간으로 정해두면 좋아요</div>
-        </div>
-        <input type="time" id="notify-time" class="field-input field-inline" value="21:00" />
-      </div>
-      <p class="hint-text" id="notify-status"></p>
+      <div class="section-heading"><span>테마</span></div>
+      <div id="theme-swatches" class="theme-swatches"></div>
 
       <div class="section-heading"><span>앱 정보</span></div>
       <div class="info-list">
@@ -303,6 +297,14 @@
       <button id="sheet-food" class="sheet-btn">🍚 식비 입력</button>
       <button id="sheet-extra" class="sheet-btn">💡 추가 절약 입력</button>
       <button id="sheet-cancel" class="sheet-btn sheet-cancel">취소</button>
+    </div>
+  </div>
+
+  <div id="goal-picker-overlay" class="sheet-overlay hidden">
+    <div class="sheet">
+      <div class="sheet-title">어느 목표로 옮길까요?</div>
+      <div id="goal-picker-list"></div>
+      <button id="goal-picker-cancel" class="sheet-btn sheet-cancel">취소</button>
     </div>
   </div>
 

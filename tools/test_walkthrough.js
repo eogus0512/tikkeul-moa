@@ -27,7 +27,6 @@ function check(label, actual, expected) {
   const launchOpts = process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {};
   const browser = await chromium.launch(launchOpts);
   const context = await browser.newContext({ ...devices["Pixel 5"] });
-  await context.grantPermissions(["notifications"], { origin: BASE });
   const page = await context.newPage();
 
   const errors = [];
@@ -72,12 +71,12 @@ function check(label, actual, expected) {
   check("대기 목표 섹션 표시", await page.isVisible("#waiting-section"), true);
   await shot("04-home-waiting.png");
 
-  /* ---------- 3. 식비 입력 (목표 선택 없음) ---------- */
+  /* ---------- 3. 식비 입력 (홈 경로는 목표 선택 비활성) ---------- */
   await page.click("#fab-add");
   await page.click("#sheet-food");
   await wait(250);
-  check("식비 화면에 목표 선택 없음", await page.$("#food-goal-select"), null);
-  check("저축 대상 안내", (await page.textContent("#food-target-banner")).includes("새 컴퓨터"), true);
+  check("홈 경로 - 목표 선택 비활성화", await page.isDisabled("#food-goal-select"), true);
+  check("홈 경로 - 선택된 목표", await page.$eval("#food-goal-select", (el) => el.options[el.selectedIndex].textContent), "새 컴퓨터");
   await page.fill("#food-spent-input", "15000");
   await shot("05-food-entry.png");
   await page.click("#food-form button[type=submit]");
@@ -87,18 +86,24 @@ function check(label, actual, expected) {
   await page.click("#fab-add");
   await page.click("#sheet-extra");
   await wait(250);
+  check("홈 경로 - 추가 절약도 목표 선택 비활성화", await page.isDisabled("#extra-goal-select"), true);
   await page.fill("#extra-desc-input", "택시 대신 버스 탐");
   await page.fill("#extra-planned-input", "10000");
   await page.fill("#extra-actual-input", "1500");
   await page.click("#extra-form button[type=submit]");
   await wait();
   check("적립 합계 (5000+8500)", await page.textContent("#hero-amount"), "13,500원");
+  check("오늘의 절약 항목 수", await page.locator(".today-strip-item").count(), 2);
+  const todayListText = await page.textContent("#today-strip-list");
+  check("오늘의 절약 목록 - 식비 표시", todayListText.includes("식비") && todayListText.includes("15,000"), true);
+  check("오늘의 절약 목록 - 추가 절약 표시", todayListText.includes("택시 대신 버스 탐"), true);
   await shot("06-home-after-entries.png");
 
   /* ---------- 5. 캘린더 ---------- */
   await page.click('.nav-btn[data-nav="calendar"]');
   await wait();
   check("이번 달 합계", await page.textContent("#month-summary"), "이번 달 합계: +13,500원");
+  check("전체 합계", await page.textContent("#total-summary"), "전체 합계: +13,500원");
   await shot("07-calendar.png");
 
   /* ---------- 6. 목표 전환 시 금액 보존 ---------- */
@@ -142,6 +147,65 @@ function check(label, actual, expected) {
   check("완료 목표 섹션 표시", await page.isVisible("#completed-section"), true);
   await shot("10-home-after-celebrate.png");
 
+  /* ---------- 7.5 기록 경유 입력에서 목표 선택 & 수정 버튼으로 목표 변경 ---------- */
+  await page.click('.nav-btn[data-nav="calendar"]');
+  await wait();
+  await page.click(".cal-day.today");
+  await wait(300);
+  check("날짜별 기록 초기 항목 수", await page.locator("#day-detail-list .history-item").count(), 2);
+
+  await page.click("#btn-day-add-extra");
+  await wait(250);
+  check("기록 경유 입력 - 목표 선택 활성화", await page.isDisabled("#extra-goal-select"), false);
+  check("기록 경유 입력 - 선택지 수", await page.locator("#extra-goal-select option").count(), 2);
+  await page.selectOption("#extra-goal-select", { label: "새 신발 (대기 중)" });
+  await page.fill("#extra-desc-input", "책 안 삼");
+  await page.fill("#extra-planned-input", "5000");
+  await page.fill("#extra-actual-input", "0");
+  await page.click("#extra-form button[type=submit]");
+  await wait(400);
+
+  await page.click('.nav-btn[data-nav="home"]');
+  await wait();
+  await page.click("#waiting-list .goal-card");
+  await wait();
+  check("기록 경유 입력 - 대기 목표에 적립됨", await page.textContent("#detail-saved"), "5,000원");
+  await shot("10b-record-entry-goal-select.png");
+
+  await page.click('.nav-btn[data-nav="calendar"]');
+  await wait();
+  await page.click(".cal-day.today");
+  await wait(300);
+  check("날짜별 기록 - 새 항목 반영", await page.locator("#day-detail-list .history-item").count(), 3);
+
+  const bookItem = page.locator("#day-detail-list .history-item", { hasText: "책 안 삼" });
+  check("새 항목 초기 목표 표기", (await bookItem.locator(".history-item-date").textContent()).includes("새 신발"), true);
+  await bookItem.locator(".history-item-edit").click();
+  await wait(250);
+  check("목표 변경 시트 표시", await page.isVisible("#goal-picker-overlay"), true);
+  await page.click('#goal-picker-list button:has-text("새 컴퓨터")');
+  await wait(400);
+  check("기록 수정으로 목표 변경됨", (await bookItem.locator(".history-item-date").textContent()).includes("새 컴퓨터"), true);
+  await shot("10c-day-detail-goal-edit.png");
+
+  /* ---------- 7.6 완료 목표의 기록을 지우면 자동으로 대기 상태로 돌아온다 ---------- */
+  await page.click('.nav-btn[data-nav="home"]');
+  await wait();
+  check("완료 목표 목록에 커피 텀블러 있음", (await page.textContent("#completed-list")).includes("커피 텀블러"), true);
+  await page.click("#completed-list .goal-card");
+  await wait();
+  check("완료 목표 상세 상태 표시", await page.textContent("#detail-status"), "완료");
+  await page.click("#detail-history .history-item-delete");
+  await wait(300);
+  await page.click("#confirm-ok");
+  await wait(400);
+  check("기록 삭제 후 목표 상태 자동 복귀", await page.textContent("#detail-status"), "대기 중");
+  await page.click('.nav-btn[data-nav="home"]');
+  await wait();
+  check("완료 목표 없어지면 완료 섹션 숨김", await page.isVisible("#completed-section"), false);
+  check("대기 목표 목록에 다시 들어감", (await page.textContent("#waiting-list")).includes("커피 텀블러"), true);
+  await shot("10d-completed-goal-demoted.png");
+
   /* ---------- 8. 설정 화면 ---------- */
   await page.click('.nav-btn[data-nav="settings"]');
   await wait();
@@ -150,24 +214,24 @@ function check(label, actual, expected) {
   check("Supabase URL 입력칸 제거됨", await page.$("#cloud-url-input"), null);
   check("동기화 UI 제거됨", await page.$("#btn-cloud-sync"), null);
   check("저장 상태 섹션 제거됨", await page.$("#sync-state-title"), null);
-  check("알림 토글 존재", await page.isVisible(".switch-track"), true);
+  check("알림 UI 제거됨", await page.$("#notify-toggle"), null);
   check("기기 저장 안내", (await page.textContent(".app-info")).includes("이 기기 안에만"), true);
   check("개발자 표기", (await page.textContent(".info-list")).includes("윤대현"), true);
   check("문의 전화", await page.getAttribute(".info-link", "href"), "tel:01095643580");
   await shot("11-settings.png");
 
-  // 알림 토글 저장 확인 (사용자는 스위치를 탭한다)
-  check("알림 시간 초기 비활성", await page.isDisabled("#notify-time"), true);
-  await page.click(".switch-track");
-  await wait(500);
-  check("알림 켜짐", await page.isChecked("#notify-toggle"), true);
-  check("알림 시간 활성화됨", await page.isDisabled("#notify-time"), false);
+  /* ---------- 8.5 테마 팔레트 선택 ---------- */
+  check("기본 테마는 속성 없음", await page.getAttribute("html", "data-theme"), null);
+  await page.click('.theme-swatch[aria-label="라벤더"]');
+  await wait(300);
+  check("테마 속성 반영", await page.getAttribute("html", "data-theme"), "lavender");
+  check("선택된 스와치 표시", await page.$eval('.theme-swatch[aria-label="라벤더"]', (el) => el.classList.contains("active")), true);
+  await shot("11b-theme-lavender.png");
   await page.reload();
   await wait(700);
   await page.click('.nav-btn[data-nav="settings"]');
   await wait(400);
-  check("새로고침 후 알림 설정 유지", await page.isChecked("#notify-toggle"), true);
-  await shot("12-settings-notify-on.png");
+  check("새로고침 후 테마 유지", await page.getAttribute("html", "data-theme"), "lavender");
 
   /* ---------- 9. 예산 게이트 재확인 ---------- */
   await page.evaluate(async () => {

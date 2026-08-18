@@ -56,9 +56,22 @@ let ENTRIES = [];
 let SETTINGS = {
   key: "main",
   dailyBudget: 0,
-  notifyEnabled: false,
-  notifyTime: "21:00",
+  theme: "peach",
 };
+
+const THEMES = [
+  { id: "peach", label: "피치", swatch: "#ff8a5b" },
+  { id: "lavender", label: "라벤더", swatch: "#8c7ae6" },
+  { id: "blueberry", label: "블루베리", swatch: "#4a90e2" },
+  { id: "mint", label: "민트", swatch: "#2bb3a3" },
+];
+function applyTheme(themeId) {
+  const theme = THEMES.find((t) => t.id === themeId) || THEMES[0];
+  if (theme.id === "peach") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", theme.id);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", theme.swatch);
+}
 
 let currentGoalId = null;
 let editingGoalId = null;
@@ -98,6 +111,7 @@ function goalSaved(goalId) {
 function activeGoal() { return GOALS.find((g) => g.status === "active") || null; }
 function waitingGoals() { return GOALS.filter((g) => g.status === "waiting"); }
 function completedGoals() { return GOALS.filter((g) => g.status === "completed"); }
+function ongoingGoals() { return GOALS.filter((g) => g.status === "active" || g.status === "waiting"); }
 function needsBudget() { return !SETTINGS.dailyBudget || SETTINGS.dailyBudget <= 0; }
 function placeholderPhoto() {
   return "data:image/svg+xml;utf8," + encodeURIComponent(
@@ -112,11 +126,40 @@ async function reloadData() {
   GOALS = goals.sort((a, b) => a.createdAt - b.createdAt);
   ENTRIES = entries;
   if (settingsRow) SETTINGS = Object.assign(SETTINGS, settingsRow);
+  await syncCompletedGoals();
+  applyTheme(SETTINGS.theme);
+}
+
+/**
+ * 목표의 완료 상태를 적립액과 다시 맞춘다.
+ * - 대기 중인데 목표 금액을 이미 다 모았다면 완료로 올린다.
+ * - 완료 처리됐는데 기록 삭제/수정으로 목표 금액에 못 미치게 됐다면 대기로 되돌린다.
+ * (활성 목표는 축하 화면 흐름에서 별도로 처리하므로 건드리지 않는다)
+ */
+async function syncCompletedGoals() {
+  const changed = [];
+  for (const g of GOALS) {
+    if (g.status === "active" || g.target <= 0) continue;
+    const isFull = goalSaved(g.id) >= g.target;
+    if (g.status === "waiting" && isFull) {
+      g.status = "completed";
+      g.completedAt = g.completedAt || Date.now();
+      changed.push(g);
+    } else if (g.status === "completed" && !isFull) {
+      g.status = "waiting";
+      g.completedAt = null;
+      g.celebratedAt = null;
+      changed.push(g);
+    }
+  }
+  if (changed.length === 0) return;
+  for (const g of changed) await DB.put("goals", g);
+  GOALS = (await DB.getAll("goals")).sort((a, b) => a.createdAt - b.createdAt);
 }
 
 async function writeSettings(patch) {
   const current = (await DB.get("settings", "main")) || {
-    key: "main", dailyBudget: 0, notifyEnabled: false, notifyTime: "21:00",
+    key: "main", dailyBudget: 0, theme: "peach",
   };
   Object.assign(current, patch, { key: "main" });
   await DB.put("settings", current);
@@ -168,6 +211,7 @@ function showView(name, opts = {}) {
   document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
   document.getElementById("view-" + name).classList.add("active");
   document.getElementById("topbar-title").textContent = VIEW_TITLES[name] || "티끌모아";
+  document.getElementById("topbar-logo").classList.toggle("hidden", name !== "home");
 
   const isRoot = name === "home" || name === "calendar" || name === "settings";
   const isOnboarding = name === "budget-setup" && needsBudget();
@@ -263,6 +307,21 @@ function renderHome() {
       amtEl.textContent = signedWon(total);
       amtEl.className = "today-strip-amount " + (total >= 0 ? "pos" : "neg");
     }
+
+    const listEl = document.getElementById("today-strip-list");
+    listEl.innerHTML = "";
+    listEl.classList.toggle("hidden", todayEntries.length === 0);
+    todayEntries.forEach((en) => {
+      const label = en.type === "food"
+        ? `🍚 식비 ${en.spent !== undefined ? won(en.spent) : ""} 사용`
+        : `💡 ${escapeHtml(en.description || "")}`;
+      const row = document.createElement("div");
+      row.className = "today-strip-item";
+      row.innerHTML = `
+        <span class="today-strip-item-label">${label}</span>
+        <span class="today-strip-item-amount ${en.amount >= 0 ? "pos" : "neg"}">${signedWon(en.amount)}</span>`;
+      listEl.appendChild(row);
+    });
   }
 
   const waiting = waitingGoals();
@@ -497,8 +556,17 @@ function buildHistoryItem(en) {
       <div class="history-item-date">${sub}</div>
       <div class="history-item-desc">${title}</div>
     </div>
-    <div class="history-item-amount ${en.amount >= 0 ? "pos" : "neg"}">${signedWon(en.amount)}</div>`;
-  item.addEventListener("click", async () => {
+    <div class="history-item-amount ${en.amount >= 0 ? "pos" : "neg"}">${signedWon(en.amount)}</div>
+    <div class="history-item-actions">
+      <button type="button" class="history-item-edit" aria-label="목표 변경">✏️</button>
+      <button type="button" class="history-item-delete" aria-label="기록 삭제">🗑</button>
+    </div>`;
+  item.querySelector(".history-item-edit").addEventListener("click", (e) => {
+    e.stopPropagation();
+    openGoalPicker(en);
+  });
+  item.querySelector(".history-item-delete").addEventListener("click", async (e) => {
+    e.stopPropagation();
     const ok = await confirmDialog("이 기록을 삭제할까요?", "삭제");
     if (!ok) return;
     await DB.del("entries", en.id);
@@ -513,6 +581,41 @@ function buildHistoryItem(en) {
   return item;
 }
 
+/** 기록 카드의 '수정' 버튼 — 이 기록이 적립되는 목표를 바꾼다 */
+function openGoalPicker(entry) {
+  const options = ongoingGoals();
+  if (options.length === 0) { showToast("옮길 수 있는 목표가 없어요"); return; }
+  const list = document.getElementById("goal-picker-list");
+  list.innerHTML = "";
+  options.forEach((g) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "sheet-btn";
+    btn.textContent = (g.id === entry.goalId ? "✓ " : "") + g.name + (g.status === "waiting" ? " (대기 중)" : "");
+    btn.addEventListener("click", async () => {
+      closeGoalPicker();
+      if (g.id === entry.goalId) return;
+      const rec = await DB.get("entries", entry.id);
+      rec.goalId = g.id;
+      await DB.put("entries", rec);
+      await reloadData();
+      showToast("목표를 변경했어요");
+      if (document.getElementById("view-goal-detail").classList.contains("active")) {
+        openGoalDetail(currentGoalId, { skipHistory: true });
+      } else if (document.getElementById("view-day-detail").classList.contains("active")) {
+        renderDayDetail(currentDayDetailDate, { skipHistory: true });
+      }
+    });
+    list.appendChild(btn);
+  });
+  document.getElementById("goal-picker-overlay").classList.remove("hidden");
+}
+function closeGoalPicker() { document.getElementById("goal-picker-overlay").classList.add("hidden"); }
+document.getElementById("goal-picker-cancel").addEventListener("click", closeGoalPicker);
+document.getElementById("goal-picker-overlay").addEventListener("click", (e) => {
+  if (e.target.id === "goal-picker-overlay") closeGoalPicker();
+});
+
 /* =========================================================
    10. 절약 입력
 ========================================================= */
@@ -522,11 +625,21 @@ function requireActiveGoal() {
   return active;
 }
 
-function openFoodEntry(dateStr) {
+/** 절약 입력 화면의 목표 선택 select를 채운다. allowSelect가 false면 활성 목표로 고정하고 비활성화한다 */
+function populateGoalSelect(selectEl, activeGoalId, allowSelect) {
+  const options = ongoingGoals();
+  selectEl.innerHTML = options
+    .map((g) => `<option value="${g.id}">${escapeHtml(g.name)}${g.status === "waiting" ? " (대기 중)" : ""}</option>`)
+    .join("");
+  selectEl.value = activeGoalId;
+  selectEl.disabled = !allowSelect;
+}
+
+function openFoodEntry(dateStr, opts = {}) {
   if (!requireBudget()) return;
   const active = requireActiveGoal();
   if (!active) return;
-  document.getElementById("food-target-banner").textContent = `🎯 ${active.name}에 저축돼요`;
+  populateGoalSelect(document.getElementById("food-goal-select"), active.id, !!opts.allowGoalSelect);
   document.getElementById("food-date-input").value = dateStr || todayStr();
   document.getElementById("food-spent-input").value = "";
   document.getElementById("food-budget-hint").textContent = `하루 평균 식비: ${won(SETTINGS.dailyBudget)}`;
@@ -565,6 +678,7 @@ document.getElementById("food-form").addEventListener("submit", async (e) => {
   if (!requireBudget()) return;
   const active = requireActiveGoal();
   if (!active) return;
+  const goalId = document.getElementById("food-goal-select").value || active.id;
 
   const date = document.getElementById("food-date-input").value || todayStr();
   const spent = Number(document.getElementById("food-spent-input").value);
@@ -574,11 +688,11 @@ document.getElementById("food-form").addEventListener("submit", async (e) => {
   const existing = ENTRIES.find((en) => en.type === "food" && en.date === date);
   if (existing) {
     const rec = await DB.get("entries", existing.id);
-    rec.amount = diff; rec.spent = spent; rec.budget = SETTINGS.dailyBudget; rec.goalId = active.id;
+    rec.amount = diff; rec.spent = spent; rec.budget = SETTINGS.dailyBudget; rec.goalId = goalId;
     await DB.put("entries", rec);
   } else {
     await DB.put("entries", {
-      id: uid(), type: "food", date, goalId: active.id, amount: diff,
+      id: uid(), type: "food", date, goalId, amount: diff,
       spent, budget: SETTINGS.dailyBudget, createdAt: Date.now(),
     });
   }
@@ -587,11 +701,11 @@ document.getElementById("food-form").addEventListener("submit", async (e) => {
   await afterEntrySaved();
 });
 
-function openExtraEntry(dateStr) {
+function openExtraEntry(dateStr, opts = {}) {
   if (!requireBudget()) return;
   const active = requireActiveGoal();
   if (!active) return;
-  document.getElementById("extra-target-banner").textContent = `🎯 ${active.name}에 저축돼요`;
+  populateGoalSelect(document.getElementById("extra-goal-select"), active.id, !!opts.allowGoalSelect);
   document.getElementById("extra-date-input").value = dateStr || todayStr();
   document.getElementById("extra-desc-input").value = "";
   document.getElementById("extra-planned-input").value = "";
@@ -616,6 +730,7 @@ document.getElementById("extra-form").addEventListener("submit", async (e) => {
   if (!requireBudget()) return;
   const active = requireActiveGoal();
   if (!active) return;
+  const goalId = document.getElementById("extra-goal-select").value || active.id;
   const date = document.getElementById("extra-date-input").value || todayStr();
   const description = document.getElementById("extra-desc-input").value.trim();
   const planned = Number(document.getElementById("extra-planned-input").value);
@@ -623,7 +738,7 @@ document.getElementById("extra-form").addEventListener("submit", async (e) => {
   if (!description || isNaN(planned) || planned < 0) { showToast("내용을 확인해주세요"); return; }
 
   await DB.put("entries", {
-    id: uid(), type: "extra", date, goalId: active.id, amount: planned - actual,
+    id: uid(), type: "extra", date, goalId, amount: planned - actual,
     description, planned, actual, createdAt: Date.now(),
   });
   await reloadData();
@@ -736,6 +851,11 @@ function renderCalendar() {
   const summary = document.getElementById("month-summary");
   summary.textContent = `이번 달 합계: ${signedWon(monthTotal)}`;
   summary.style.color = monthTotal >= 0 ? "var(--pos)" : "var(--neg)";
+
+  const allTimeTotal = ENTRIES.reduce((s, e) => s + e.amount, 0);
+  const total = document.getElementById("total-summary");
+  total.textContent = `전체 합계: ${signedWon(allTimeTotal)}`;
+  total.style.color = allTimeTotal >= 0 ? "var(--pos)" : "var(--neg)";
 }
 
 document.getElementById("cal-prev").addEventListener("click", () => {
@@ -757,38 +877,36 @@ function renderDayDetail(dateStr, opts = {}) {
   items.forEach((en) => list.appendChild(buildHistoryItem(en)));
   showView("day-detail", opts);
 }
-document.getElementById("btn-day-add-food").addEventListener("click", () => openFoodEntry(currentDayDetailDate));
-document.getElementById("btn-day-add-extra").addEventListener("click", () => openExtraEntry(currentDayDetailDate));
+document.getElementById("btn-day-add-food").addEventListener("click", () => openFoodEntry(currentDayDetailDate, { allowGoalSelect: true }));
+document.getElementById("btn-day-add-extra").addEventListener("click", () => openExtraEntry(currentDayDetailDate, { allowGoalSelect: true }));
 
 /* =========================================================
    13. 설정
 ========================================================= */
 function renderSettings() {
   document.getElementById("settings-budget-input").value = SETTINGS.dailyBudget || "";
-  document.getElementById("notify-toggle").checked = !!SETTINGS.notifyEnabled;
-  document.getElementById("notify-time").value = SETTINGS.notifyTime || "21:00";
-  document.getElementById("notify-time-row").classList.toggle("disabled", !SETTINGS.notifyEnabled);
-  document.getElementById("notify-time").disabled = !SETTINGS.notifyEnabled;
-  renderNotifyStatus();
+  renderThemeSwatches();
 }
 
-function renderNotifyStatus() {
-  const el = document.getElementById("notify-status");
-  if (!("Notification" in window)) {
-    el.textContent = "이 브라우저는 알림을 지원하지 않아요.";
-    return;
-  }
-  if (!SETTINGS.notifyEnabled) {
-    el.textContent = "알림을 켜면 설정한 시간이 지났는데도 입력을 안 했을 때 알려드려요.";
-    return;
-  }
-  if (Notification.permission === "granted") {
-    el.textContent = `알림 켜짐 · ${SETTINGS.notifyTime} 이후에 앱을 열면 미입력 상태를 알려드려요. 앱을 닫아둔 상태에서도 울리는 정시 알림은 준비 중이에요.`;
-  } else if (Notification.permission === "denied") {
-    el.textContent = "브라우저에서 알림이 차단돼 있어요. 사이트 설정에서 알림을 허용해주세요.";
-  } else {
-    el.textContent = "알림 권한이 아직 허용되지 않았어요.";
-  }
+function renderThemeSwatches() {
+  const wrap = document.getElementById("theme-swatches");
+  wrap.innerHTML = "";
+  const current = SETTINGS.theme || "peach";
+  THEMES.forEach((theme) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "theme-swatch" + (theme.id === current ? " active" : "");
+    btn.style.setProperty("--swatch-color", theme.swatch);
+    btn.setAttribute("aria-label", theme.label);
+    btn.innerHTML = `<span class="theme-swatch-dot"></span><span class="theme-swatch-label">${escapeHtml(theme.label)}</span>`;
+    btn.addEventListener("click", async () => {
+      if (theme.id === current) return;
+      await writeSettings({ theme: theme.id });
+      renderSettings();
+      showToast(`${theme.label} 테마로 바꿨어요`);
+    });
+    wrap.appendChild(btn);
+  });
 }
 
 document.getElementById("settings-form").addEventListener("submit", async (e) => {
@@ -799,42 +917,6 @@ document.getElementById("settings-form").addEventListener("submit", async (e) =>
   showToast("저장했어요");
   renderSettings();
 });
-
-document.getElementById("notify-toggle").addEventListener("change", async (e) => {
-  const on = e.target.checked;
-  if (on && "Notification" in window && Notification.permission === "default") {
-    try { await Notification.requestPermission(); } catch { /* 무시 */ }
-  }
-  /* 권한이 거부돼 있어도 사용자의 선택 자체는 저장한다.
-     스위치를 마음대로 되돌리지 않고, 상태 문구로 무엇이 막혀 있는지 알려준다. */
-  await writeSettings({ notifyEnabled: on });
-  renderSettings();
-  if (on && "Notification" in window && Notification.permission !== "granted") {
-    showToast("알림을 실제로 받으려면 브라우저에서 알림을 허용해주세요");
-  }
-});
-
-document.getElementById("notify-time").addEventListener("change", async (e) => {
-  await writeSettings({ notifyTime: e.target.value || "21:00" });
-  renderSettings();
-});
-
-/** 설정한 시간이 지났는데 오늘 입력이 없으면 알려준다 */
-function maybeRemind() {
-  if (!SETTINGS.notifyEnabled) return;
-  if (!("Notification" in window) || Notification.permission !== "granted") return;
-  const [h, m] = (SETTINGS.notifyTime || "21:00").split(":").map(Number);
-  const now = new Date();
-  if (now.getHours() < h || (now.getHours() === h && now.getMinutes() < m)) return;
-  if (ENTRIES.some((e) => e.date === todayStr())) return;
-  try {
-    new Notification("티끌모아", {
-      body: "오늘 쓴 식비를 아직 입력하지 않았어요. 지금 기록해볼까요?",
-      icon: "icons/icon-192.png",
-      tag: "tikkeul-daily-" + todayStr(),
-    });
-  } catch { /* 무시 */ }
-}
 
 /* =========================================================
    14. 전역 연결
@@ -885,8 +967,6 @@ async function init() {
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("service-worker.js").catch(() => {});
   }
-
-  maybeRemind();
 }
 
 init();
